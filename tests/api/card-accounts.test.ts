@@ -240,4 +240,36 @@ describe('card accounts, Apple Pay captures and shared files (D-R20)', () => {
     await add(bank, `${cur}-01`, 20000, 'מקס איט פיננסים');
     expect((await bills()).bills[0]).toMatchObject({ billMinor: 120000, knownMinor: 100000, unitemizedMinor: 20000, overMinor: 0 });
   });
+
+  it('Premium Express is a card charge; any bank expense can be marked a card bill by hand, and the next one follows (D-R36)', async () => {
+    const o = await ownerSetup();
+    const cookie = o.cookie;
+    const today = todayInTz('Asia/Jerusalem');
+    const cur = monthOf(today);
+    const prev = addMonths(cur, -1);
+    const acct = async (body: object) => (await json<{ id: string }>('POST', '/api/accounts', { cookie, body })).body.id;
+    const bank = await acct({ name: 'Checking', type: 'checking', openingBalanceMinor: 0, openingDate: `${addMonths(cur, -3)}-01` });
+    const amex = await acct({ name: 'Amex', type: 'credit_card', bankId: 'amex' });
+    const other = await acct({ name: 'Other card', type: 'credit_card' });
+    const add = async (accountId: string, date: string, amountMinor: number, description: string) => (await json<Tx>('POST', '/api/transactions', { cookie, body: { date, amountMinor, direction: 'out', description, accountId } })).body;
+    const get = async (id: string, date: string) => (await json<{ items: Tx[] }>('GET', `/api/transactions?from=${date}&to=${date}`, { cookie })).body.items.find((t) => t.id === id)!;
+    await add(amex, `${prev}-05`, 50000, 'Shop');
+    await add(other, `${prev}-06`, 10000, 'Cafe');
+    // the bank shows Isracard's Amex charge as "פרימיום אקספרס": a card charge, linked to the Amex account
+    const pe = await add(bank, `${cur}-01`, 258989, 'פרימיום אקספרס');
+    expect(await get(pe.id, `${cur}-01`)).toMatchObject({ kind: 'card_lump', cardAccountId: amex });
+    // a name the app doesn't know: a regular expense until marked by hand
+    const odd = await add(bank, `${cur}-01`, 30000, 'Some Card Co');
+    expect((await get(odd.id, `${cur}-01`)).kind).toBe('normal');
+    expect((await json('PATCH', `/api/transactions/${odd.id}`, { cookie, body: { cardAccountId: other } })).status).toBe(400); // kind must come with it
+    expect((await json('PATCH', `/api/transactions/${odd.id}`, { cookie, body: { kind: 'card_lump', cardAccountId: other } })).status).toBe(200);
+    expect(await get(odd.id, `${cur}-01`)).toMatchObject({ kind: 'card_lump', cardAccountId: other });
+    // a purchase on a card account is never a card bill
+    const shop = await add(amex, `${prev}-07`, 1000, 'Kiosk');
+    expect((await json('PATCH', `/api/transactions/${shop.id}`, { cookie, body: { kind: 'card_lump', cardAccountId: other } })).status).toBe(400);
+    // the same name again (another month): linked to the same card by itself
+    const again = await add(bank, `${prev}-01`, 28000, 'Some Card Co');
+    expect(await get(again.id, `${prev}-01`)).toMatchObject({ kind: 'card_lump', cardAccountId: other });
+  });
 });
+

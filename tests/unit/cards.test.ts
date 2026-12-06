@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { cardPaymentParts, chooseCardAccount, cycleMonth, issuerOf, possibleDoubles } from '../../src/shared/domain/cards';
 import { isNameOnly, matchCaptureCard, parsePaidAmount, readPurchase } from '../../src/shared/domain/capture';
-import { cardAccountResult, installmentOf } from '../../src/shared/import/cardAccount';
+import { cardAccountResult, cardPdfAccountResult, installmentOf } from '../../src/shared/import/cardAccount';
+import { isCardLump } from '../../src/shared/domain/ledger';
+import { CARD_ISSUER_PATTERNS } from '../../src/shared/domain/constants';
 import { pickParser } from '../../src/shared/import/registry';
 import { sniffFile } from '../../src/shared/import/sniff';
 import { toGrid } from '../../src/shared/import/grid';
@@ -156,5 +158,27 @@ describe('possibleDoubles (D-R36)', () => {
     expect(possibleDoubles([r('h', '2026-11-01', -5000, true), r('f', '2026-11-01', 5000, false)])).toEqual([]);
     // 10 % of a large amount still counts (a tip)
     expect(possibleDoubles([r('h', '2026-11-01', -40000, true), r('f', '2026-11-02', -37000, false)])).toHaveLength(1);
+  });
+});
+
+describe('cardPdfAccountResult (D-R36)', () => {
+  const row = (n: number, date: string, amountMinor: number, description: string) => ({ row: n, date, valueDate: null, amountMinor, description, reference: null, operationType: null, balanceMinor: null, occ: 1 });
+  it("moves rows dated before the statement's month into it, keeping the purchase date in the reference", () => {
+    const r = cardPdfAccountResult({ rows: [row(1, '2026-11-03', -10000, 'A'), row(2, '2026-11-20', -5000, 'B'), row(3, '2026-08-31', -3000, 'Installments')], errors: [], warnings: [], parserId: 'isracard' });
+    expect(r.rows.map((x) => [x.date, x.reference])).toEqual([
+      ['2026-11-03', null],
+      ['2026-11-20', null],
+      ['2026-11-30', '2026-08-31'],
+    ]);
+  });
+  it('leaves an empty statement as it is', () => {
+    expect(cardPdfAccountResult({ rows: [], errors: [], warnings: [], parserId: 'isracard' }).rows).toEqual([]);
+  });
+});
+
+describe('Premium Express (D-R36)', () => {
+  it("is Isracard's American Express: a card charge of the amex group", () => {
+    expect(issuerOf(norm('פרימיום אקספרס'))).toBe('amex');
+    expect(isCardLump(norm('פרימיום אקספרס'), -258989, CARD_ISSUER_PATTERNS)).toBe(true);
   });
 });

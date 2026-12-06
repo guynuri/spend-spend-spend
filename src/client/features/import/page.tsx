@@ -21,7 +21,7 @@ import { decideParse, download, errorReportCsv, FileError, parseFile, type Parse
 import { AiSuggestButton } from '../ai/AiSuggest';
 import { CardBills } from '../cards/CardBills';
 
-const ACCEPT = '.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv';
+const ACCEPT = '.xlsx,.xls,.csv,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv';
 const countTiles = (c: Record<RowStatus, number>, errors: number) =>
   [
     ['countNew', c.new, 'new'],

@@ -199,3 +199,42 @@ test('card bills: Home shows a bill the app can\'t fully explain; "It\'s a fee" 
     for (const id of made) await page.request.delete(`/api/transactions/${id}`, { headers: H });
   }
 });
+
+test('a card statement PDF imports into a card account; a bank expense is marked a card bill by hand, with the bill actions right there (D-R36)', async ({ page }) => {
+  await signIn(page, 'admin');
+  const H = { 'X-MZ': '1', Origin: new URL(page.url()).origin };
+  const accounts = (await (await page.request.get('/api/accounts')).json()).accounts as { id: string; name: string; type: string }[];
+  const bank = accounts.find((a) => a.type === 'checking')!;
+  const card = ((await (await page.request.post('/api/accounts', { headers: H, data: { name: 'Isracard PDF e2e', type: 'credit_card', bankId: 'isracard' } })).json()) as { id: string }).id;
+  let tx: string | null = null;
+  try {
+    await page.goto(`/import?account=${card}`);
+    await page.getByTestId('import-file').setInputFiles('fixtures/isracard/synthetic/statement.pdf');
+    await expect(page.getByTestId('import-preview')).toBeVisible();
+    await page.getByTestId('import-commit').click();
+    await expect(page.getByTestId('import-done')).toBeVisible();
+    expect(Number(await page.getByTestId('import-done-summary').getAttribute('data-inserted'))).toBeGreaterThan(0);
+
+    // a bank expense under a name the app doesn't know
+    const today = new Date().toISOString().slice(0, 10);
+    const r = await page.request.post('/api/transactions', { headers: H, data: { date: `${today.slice(0, 7)}-01`, amountMinor: 999900, direction: 'out', description: 'Mystery Card Co e2e', accountId: bank.id } });
+    tx = ((await r.json()) as { id: string }).id;
+    await page.goto('/transactions?q=Mystery+Card+Co+e2e');
+    await page.getByTestId('tx-row').filter({ hasText: 'Mystery Card Co e2e' }).click();
+    await page.getByTestId('tx-mark-bill').selectOption(card);
+    await expect(page.getByTestId('tx-card-account')).toHaveValue(card);
+    // the bill's actions are right here; adding by hand goes on the card
+    await expect(page.getByTestId('tx-bill-actions')).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({ path: 'e2e/screenshots/en/state-tx-bill-actions.png' });
+    await page.getByTestId('tx-bill-actions').getByTestId('card-bill-add').click();
+    await expect(page.getByTestId('tx-sheet')).toBeHidden();
+    await expect(page.getByTestId('add-tx')).toBeVisible();
+    await expect(page.getByTestId('add-tx-import')).toHaveCount(0);
+  } finally {
+    if (tx) await page.request.delete(`/api/transactions/${tx}`, { headers: H });
+    const imports = ((await (await page.request.get('/api/imports')).json()).imports ?? []) as { id: string; accountId: string }[];
+    for (const i of imports.filter((x) => x.accountId === card)) await page.request.delete(`/api/imports/${i.id}`, { headers: H });
+    await page.request.patch(`/api/accounts/${card}`, { headers: H, data: { archived: true } });
+  }
+});

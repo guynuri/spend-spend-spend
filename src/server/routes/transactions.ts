@@ -222,13 +222,18 @@ transactionRoutes.patch('/:id', async (c) => {
   // the split a linked charge has is the app's and goes with the unlink; any other split must be removed first
   if ((b.amountMinor !== undefined || b.direction !== undefined) && tx.has_splits && !unlinking) throw new HttpError(400, 'split_sum_mismatch', 'Remove the split before changing the amount');
   if (b.cardAccountId !== undefined || (linked && b.categoryId !== undefined)) {
-    if (tx.kind !== 'card_lump') throw new HttpError(400, 'not_card_charge', 'Only card charges can be linked to a card account');
+    // any bank expense can be marked a card bill by hand (an issuer name the app doesn't know): kind 'card_lump' with the link
+    const marking = tx.kind !== 'card_lump' && b.kind === 'card_lump' && !!b.cardAccountId && tx.amount_minor < 0;
+    if (tx.kind !== 'card_lump' && !marking) throw new HttpError(400, 'not_card_charge', 'Only card charges can be linked to a card account');
+    if (marking && (await db.first<{ type: string }>('SELECT type FROM accounts WHERE household_id = ?1 AND id = (SELECT account_id FROM transactions WHERE household_id = ?1 AND id = ?2)', id))?.type === 'credit_card')
+      throw new HttpError(400, 'not_card_charge', 'A purchase on a card account is not a card bill');
     if (b.cardAccountId) {
       const acc = await db.first<{ type: string; archived: number }>('SELECT type, archived FROM accounts WHERE household_id = ?1 AND id = ?2', b.cardAccountId);
       if (!acc) throw notFound();
       if (acc.type !== 'credit_card' || acc.archived) throw new HttpError(400, 'not_card_account', 'Not an active credit-card account');
       await db.run(
-        "UPDATE transactions SET card_account_id = ?3, has_splits = 0, updated_at = ?4 WHERE household_id = ?1 AND id = ?2 AND kind = 'card_lump'",
+        // the app books a linked charge itself (its own split lines, on the next refresh), so a split of the user's goes
+        "UPDATE transactions SET kind = 'card_lump', card_account_id = ?3, has_splits = 0, updated_at = ?4 WHERE household_id = ?1 AND id = ?2",
         id,
         b.cardAccountId,
         nowIso(),

@@ -23,6 +23,7 @@ interface Lump {
 }
 
 export async function refreshCardPayments(q: TenantDb): Promise<void> {
+  await rememberHandMarked(q);
   const [accs, lumps, cov, cats, cur] = await q.batch([
     q.stmt("SELECT id, bank_id, account_mask FROM accounts WHERE household_id = ?1 AND type = 'credit_card' AND archived = 0"),
     // linked charges, and placeholder ones that could be linked (never a charge the user split or categorized)
@@ -123,6 +124,25 @@ export async function refreshCardPayments(q: TenantDb): Promise<void> {
       : []),
     ...(unlink.length ? [unlinkStmt(q, unlink, unsplit, now)] : []),
   ]);
+}
+
+/**
+ * A bank expense the user marked as a card bill by hand (a name the app doesn't know) teaches the app: the next
+ * expense on the same bank account with the same description, not yet categorized or split by the user, becomes a
+ * card charge linked to the same card account.
+ */
+async function rememberHandMarked(q: TenantDb) {
+  const prior = `SELECT p.card_account_id FROM transactions p
+     JOIN accounts pa ON pa.id = p.card_account_id AND pa.household_id = ?1 AND pa.type = 'credit_card' AND pa.archived = 0
+    WHERE p.household_id = ?1 AND p.kind = 'card_lump' AND p.account_id = transactions.account_id AND p.description_norm = transactions.description_norm
+      AND p.id <> transactions.id ORDER BY p.date DESC LIMIT 1`;
+  await q.run(
+    `UPDATE transactions SET kind = 'card_lump', card_account_id = (${prior}), updated_at = ?2
+      WHERE household_id = ?1 AND kind = 'normal' AND amount_minor < 0 AND has_splits = 0 AND category_id IS NULL AND card_account_id IS NULL
+        AND account_id IN (SELECT id FROM accounts WHERE household_id = ?1 AND type <> 'credit_card')
+        AND EXISTS (${prior})`,
+    nowIso(),
+  );
 }
 
 /** Back to the "card (not split)" placeholder; `never` also stops automatic linking for these charges. */

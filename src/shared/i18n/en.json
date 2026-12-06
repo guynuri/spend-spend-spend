@@ -398,7 +398,10 @@
       "linkedHint": "The purchases on that card account are the spending; this charge only pays them, so it isn't counted again.",
       "unlinkedHint": "Pick the card account it pays, so its purchases count instead of this lump.",
       "unitemized": "Not itemized yet, still counted as spending:",
-      "covered": "Fully covered by the purchases on {{account}}."
+      "covered": "Fully covered by the purchases on {{account}}.",
+      "markLabel": "Is this a credit card bill?",
+      "markHint": "If the bank shows a card company under a name we don’t know, pick the card it pays. Its purchases then count instead of this charge, and next month’s charge with the same name is linked the same way.",
+      "markNone": "No, it’s a regular expense"
     }
   },
   "split": {
@@ -577,8 +580,8 @@
     "account": "Into account",
     "newAccount": "Add an account first",
     "choose": "Choose a file",
-    "drop": "or drop an .xlsx, .xls or .csv file here",
-    "accepted": "Excel (.xlsx, .xls) or CSV, up to 5 MB",
+    "drop": "or drop an .xlsx, .xls, .csv or card statement .pdf file here",
+    "accepted": "Excel (.xlsx, .xls), CSV, or a card statement PDF (Isracard / American Express), up to 5 MB",
     "parsing": "Reading the file…",
     "detected": "Detected format: {{parser}}",
     "parsers": {
@@ -659,7 +662,7 @@
       "not_card": "This isn't a card statement we recognize (Isracard, American Express, Max or Cal).",
       "card_file": "This is a credit-card file: import it into a credit-card account.",
       "file_too_large": "The file is larger than 5 MB.",
-      "file_type": "Choose an .xlsx, .xls or .csv file.",
+      "file_type": "Choose an .xlsx, .xls, .csv or .pdf file.",
       "unsupported_file": "This file can't be read. Export it again from the bank as Excel or CSV.",
       "file_empty": "The file is empty.",
       "no_rows": "No transactions were found in the file.",
