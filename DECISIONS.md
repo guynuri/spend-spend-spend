@@ -595,3 +595,17 @@ Format: date · milestone · what · why · alternatives rejected.
   whose split counts in its range on another date; plain month browsing stays by the transaction's own date.
 - **Several charges for one month** (a second charge, an early payment) are added up in the check.
 - **Quick add:** the add sheet links to the import page ("Import a bank or card file").
+
+## D-R37 · 2026-12-06 · Card bills you can act on where you see them; PDF card files on the import page
+- **Premium Express (פרימיום אקספרס)** is Isracard's American Express company: its bank charge is now a card
+  charge (amex group). Migration 0029 re-marks past uncategorized, unsplit, unlinked charges of that name on
+  non-card accounts.
+- **Marking by hand:** a bank expense whose issuer the app doesn't know can be marked "a credit card bill"
+  in the transaction sheet by picking the card. The app learns: the next uncategorized expense with the same
+  description on the same account becomes that card's charge too. A purchase on a card account can't be a bill.
+- **Bill actions in the transaction sheet:** once a charge is linked and part of it is unexplained, the sheet
+  shows the Home buttons (import this card's file, add by hand, it's a fee), so the transaction list is not a
+  detour through Home.
+- **PDF card statements** (Isracard / Amex layout) are accepted on the import page, as in the card-split sheet.
+  Installment rows dated in earlier months move to the statement's month (the purchase date stays in the
+  reference), so each month's installment is its own row and is not deduped as the previous one.

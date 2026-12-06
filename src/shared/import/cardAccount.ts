@@ -90,3 +90,20 @@ export function cardAccountResult(r: ParseResult, grid: Grid): ParseResult & { u
   });
   return { ...finalizeRows(r.parserId, raw, errors, {}), unbilled };
 }
+
+/**
+ * A card statement PDF has no installment column, and a deal charged in installments (or a purchase billed late)
+ * shows its original purchase date. On the card account each statement's charges belong to its own month, so a row
+ * dated before the statement's month (the month most rows fall in) moves to the same day of that month, keeping
+ * its purchase date in the reference. Each month's installment is then its own row, never a duplicate of the last.
+ */
+export function cardPdfAccountResult<T extends ParseResult>(r: T): T {
+  const count = new Map<string, number>();
+  for (const x of r.rows) count.set(x.date.slice(0, 7), (count.get(x.date.slice(0, 7)) ?? 0) + 1);
+  const month = [...count.entries()].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0]?.[0];
+  if (!month) return r;
+  return {
+    ...r,
+    rows: r.rows.map((x) => (x.date.slice(0, 7) < month ? { ...x, date: clampDay(month, dayOf(x.date)), reference: `${x.reference ? `${x.reference} ` : ''}${x.date}`.trim() } : x)),
+  };
+}

@@ -1,9 +1,9 @@
 import { norm, normKey } from '../../../shared/normalize';
 import { isGenericPayee } from '../../../shared/domain/ledger';
-import { MAX_FILE_BYTES, type Cell, type Grid, type ParseResult } from '../../../shared/import/types';
+import type { Cell, Grid, ParseResult } from '../../../shared/import/types';
 import { mappingValid, parseWithMapping, type Mapping } from '../../../shared/import/generic';
 import { cellText, parseAmount } from '../../../shared/import/values';
-import { FileError, parseCardStatement, parseFile } from '../import/parseFile';
+import { FileError, isPdf, parseCardStatement, parseFile, readPdfStatement } from '../import/parseFile';
 
 /** splitsPut allows 30 lines: one is left for an unassigned remainder. */
 export const MAX_STATEMENT_LINES = 29;
@@ -30,31 +30,6 @@ export async function readStatement(file: File): Promise<ParseResult & { card: b
   if (p.result) throw new FileError('not_card');
   if (!p.guess) throw new FileError('unsupported_file');
   return { ...parseStatementGrid(p.grid, p.guess), card: false };
-}
-
-async function isPdf(file: File) {
-  if (/\.pdf$/i.test(file.name)) return true;
-  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
-  return String.fromCharCode(...head) === '%PDF-';
-}
-
-/** Card statement PDF (Isracard / American Express layout) → rows plus the statement's printed total. */
-async function readPdfStatement(file: File): Promise<ParseResult & { card: boolean; totalMinor: number | null }> {
-  if (file.size > MAX_FILE_BYTES) throw new FileError('file_too_large');
-  if (file.size === 0) throw new FileError('file_empty');
-  let items, parseCardPdf;
-  try {
-    const [m, p] = await Promise.all([import('./pdfText'), import('../../../shared/import/cardPdf')]);
-    parseCardPdf = p.parseCardPdf;
-    items = await m.pdfItems(new Uint8Array(await file.arrayBuffer()));
-  } catch (e) {
-    // PdfReadError: what each pdf.js build reported; otherwise the PDF code itself didn't load.
-    const detail = e instanceof Error ? (e.name === 'PdfReadError' ? (e as Error & { detail: string }).detail : `${e.name}: ${e.message}`.slice(0, 200)) : undefined;
-    throw new FileError('pdf_unreadable', detail);
-  }
-  const r = parseCardPdf(items);
-  if (!r.rows.length) throw new FileError('pdf_no_table');
-  return { ...r, card: true };
 }
 
 const unbilled = (c: Cell | undefined) => c === null || c === undefined || cellText(c) === '' || parseAmount(c) === 0;

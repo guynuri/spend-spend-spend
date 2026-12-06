@@ -12,7 +12,8 @@ export const CARD_ISSUERS: readonly CardIssuer[] = ['isracard', 'amex', 'max', '
 /** Words in a bank's card-charge description that name the issuer (normalized like description_norm). */
 const ISSUER_WORDS: Record<CardIssuer, string[]> = {
   isracard: ['ישראכרט', 'isracard', 'מסטרקארד', 'mastercard'],
-  amex: ['אמריקן אקספרס', 'אמריקן', 'amex', 'american express'],
+  // Premium Express is Isracard's American Express company; banks show its charge by that name
+  amex: ['אמריקן אקספרס', 'אמריקן', 'amex', 'american express', 'פרימיום אקספרס', 'premium express'],
   max: ['מקס', 'max it', 'max', 'לאומי קארד', 'leumi card'],
   cal: ['כאל', 'cal', 'כרטיסי אשראי לישראל', 'דיינרס', 'diners'],
 };

@@ -1,11 +1,11 @@
 import { sniffFile } from '../../../shared/import/sniff';
-import type { FileKind, Grid, ParseResult } from '../../../shared/import/types';
+import { MAX_FILE_BYTES, type FileKind, type Grid, type ParseResult } from '../../../shared/import/types';
 import { findProfile, headerSignature, type Mapping } from '../../../shared/import/generic';
 
 export interface Parsed {
   fileName: string;
   fileHash: string;
-  kind: FileKind;
+  kind: FileKind | 'pdf';
   grid: Grid;
   parserId: string;
   /** Catalog banks that export this layout (empty for generic). */
@@ -34,6 +34,13 @@ async function sha256(bytes: Uint8Array) {
 
 /** Everything happens in the browser; the raw file never leaves the device (AC4.2). */
 export async function parseFile(file: File): Promise<Parsed> {
+  // a card statement PDF (Isracard / American Express): read in the browser like the split editor does (D-R18)
+  if (await isPdf(file)) {
+    const r = await readPdfStatement(file);
+    const { cardPdfAccountResult } = await import('../../../shared/import/cardAccount');
+    const fileHash = await sha256(new Uint8Array(await file.arrayBuffer()));
+    return { fileName: file.name, fileHash, kind: 'pdf', grid: [], parserId: 'isracard', bankIds: ['isracard', 'amex'], card: true, result: cardPdfAccountResult(r), guess: null, signature: null };
+  }
   const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer());
   const s = sniffFile(file.name, file.size, head);
   if (!s.ok) throw new FileError(s.error);
@@ -92,4 +99,29 @@ export function download(blob: Blob, name: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export async function isPdf(file: File) {
+  if (/\.pdf$/i.test(file.name)) return true;
+  const head = new Uint8Array(await file.slice(0, 5).arrayBuffer());
+  return String.fromCharCode(...head) === '%PDF-';
+}
+
+/** Card statement PDF (Isracard / American Express layout) → rows plus the statement's printed total. */
+export async function readPdfStatement(file: File): Promise<ParseResult & { card: boolean; totalMinor: number | null }> {
+  if (file.size > MAX_FILE_BYTES) throw new FileError('file_too_large');
+  if (file.size === 0) throw new FileError('file_empty');
+  let items, parseCardPdf;
+  try {
+    const [m, p] = await Promise.all([import('../ledger/pdfText'), import('../../../shared/import/cardPdf')]);
+    parseCardPdf = p.parseCardPdf;
+    items = await m.pdfItems(new Uint8Array(await file.arrayBuffer()));
+  } catch (e) {
+    // PdfReadError: what each pdf.js build reported; otherwise the PDF code itself didn't load.
+    const detail = e instanceof Error ? (e.name === 'PdfReadError' ? (e as Error & { detail: string }).detail : `${e.name}: ${e.message}`.slice(0, 200)) : undefined;
+    throw new FileError('pdf_unreadable', detail);
+  }
+  const r = parseCardPdf(items);
+  if (!r.rows.length) throw new FileError('pdf_no_table');
+  return { ...r, card: true };
 }

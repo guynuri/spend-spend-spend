@@ -107,14 +107,10 @@ function BillRow({ b, mode, onAdd, onLeave, onImport }: { b: CardBill; mode: 'ho
   const { t } = useTranslation();
   const fmt = useFormatDate();
   const canWrite = useCanWrite();
-  const today = useMe()?.active?.today ?? '';
   const accounts = useAccounts().data?.accounts ?? [];
   const name = accounts.find((a) => a.id === b.accountId)?.name ?? '';
   const month = fmt(b.cycle, 'month');
   const remove = useApiMutation((id: string) => del(`/api/transactions/${id}`), { invalidate: [...LEDGER_DEPENDENT], successKey: 'cardBills.removed' });
-  // a purchase added for this bill goes on the card, on the last day of the month it pays (or today, if earlier)
-  const end = monthEnd(b.cycle);
-  const date = today && today < end ? today : end;
   const knownPct = b.billMinor ? Math.min(100, (Math.max(0, b.billMinor - b.unitemizedMinor) / b.billMinor) * 100) : 100;
   const explained = !needsLook(b);
   return (
@@ -183,39 +179,7 @@ function BillRow({ b, mode, onAdd, onLeave, onImport }: { b: CardBill; mode: 'ho
       {((b.unitemizedMinor > 0 && canWrite) || mode === 'home') && (
         <div className="flex flex-wrap gap-2">
           {b.unitemizedMinor > 0 && canWrite && (
-            <>
-              <Link
-                to={`/import?account=${b.accountId}`}
-                // already on the import page: start over there with this card picked
-                onClick={(e) => {
-                  if (!onImport) return;
-                  e.preventDefault();
-                  onImport(b.accountId);
-                }}
-                className={cx('inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium', b.noFile || mode === 'home' ? 'bg-accent text-accent-fg' : 'border border-border text-accent')}
-                data-testid="card-bill-import"
-              >
-                {t('cardBills.importFile')}
-              </Link>
-              <Button size="sm" variant="secondary" onClick={() => onAdd({ accountId: b.accountId, date })} data-testid="card-bill-add">
-                {t('cardBills.addByHand')}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                  onAdd({
-                    accountId: b.accountId,
-                    date,
-                    amountMinor: b.unitemizedMinor,
-                    description: t('cardBills.feeName'),
-                  })
-                }
-                data-testid="card-bill-fee"
-              >
-                {t('cardBills.fee')}
-              </Button>
-            </>
+            <BillActions accountId={b.accountId} cycle={b.cycle} unitemizedMinor={b.unitemizedMinor} primaryImport={b.noFile || mode === 'home'} onAdd={onAdd} onImport={onImport} />
           )}
           {/* every bill on Home can be left for now (kept on this device, so viewers can too) */}
           {mode === 'home' && (
@@ -226,5 +190,57 @@ function BillRow({ b, mode, onAdd, onLeave, onImport }: { b: CardBill; mode: 'ho
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * What to do about the part of a card bill no purchase explains: import the card's file, add a purchase by hand, or
+ * book it as a fee. Purchases added here go on the card account, dated in the month the bill pays.
+ */
+/** Outlined, so the buttons stand out on a tinted box (the transaction sheet's) as well as on a card. */
+const SECONDARY = 'min-h-11 border border-border bg-surface';
+
+export function BillActions({
+  accountId,
+  cycle,
+  unitemizedMinor,
+  primaryImport,
+  onAdd,
+  onImport,
+}: {
+  accountId: string;
+  cycle: string;
+  unitemizedMinor: number;
+  primaryImport: boolean;
+  onAdd: (p: AddPreset) => void;
+  onImport?: (accountId: string) => void;
+}) {
+  const { t } = useTranslation();
+  const today = useMe()?.active?.today ?? '';
+  // the last day of the month the bill pays, or today if that is earlier
+  const end = monthEnd(cycle);
+  const date = today && today < end ? today : end;
+  return (
+    <>
+      <Link
+        to={`/import?account=${accountId}`}
+        // already on the import page: start over there with this card picked
+        onClick={(e) => {
+          if (!onImport) return;
+          e.preventDefault();
+          onImport(accountId);
+        }}
+        className={cx('inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium', primaryImport ? 'bg-accent text-accent-fg' : 'border border-border bg-surface text-accent')}
+        data-testid="card-bill-import"
+      >
+        {t('cardBills.importFile')}
+      </Link>
+      <Button size="sm" variant="secondary" className={SECONDARY} onClick={() => onAdd({ accountId, date })} data-testid="card-bill-add">
+        {t('cardBills.addByHand')}
+      </Button>
+      <Button size="sm" variant="secondary" className={SECONDARY} onClick={() => onAdd({ accountId, date, amountMinor: unitemizedMinor, description: t('cardBills.feeName') })} data-testid="card-bill-fee">
+        {t('cardBills.fee')}
+      </Button>
+    </>
   );
 }
