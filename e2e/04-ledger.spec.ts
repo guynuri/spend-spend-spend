@@ -300,3 +300,14 @@ test.describe('without the service worker', () => {
   await expect(detail).toContainText('legacy:');
 });
 });
+
+test('the add sheet opens the import page for a whole statement', async ({ page }) => {
+  await signIn(page, 'admin');
+  await ensureAccount(page);
+  await page.goto('/transactions');
+  await page.getByTestId('ledger-add').click();
+  await page.getByTestId('add-tx-import').click();
+  await expect(page).toHaveURL(/\/import$/);
+  await expect(page.getByTestId('add-tx')).toBeHidden();
+  await expect(page.getByTestId('import-file')).toBeAttached();
+});

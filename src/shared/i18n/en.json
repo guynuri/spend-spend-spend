@@ -1734,7 +1734,8 @@
     "whatWasIt": "What was it? (optional)",
     "moreDetails": "More details",
     "fewer": "Fewer",
-    "newCategory": "New"
+    "newCategory": "New",
+    "importFile": "Import a bank or card file (Excel / CSV)"
   },
   "owed": {
     "someonePays": "Someone will pay me back",

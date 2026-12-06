@@ -1768,7 +1768,8 @@
     "whatWasIt": "על מה? (לא חובה)",
     "moreDetails": "פרטים נוספים",
     "fewer": "פחות",
-    "newCategory": "חדשה"
+    "newCategory": "חדשה",
+    "importFile": "ייבוא קובץ מהבנק או מחברת האשראי (Excel / CSV)"
   },
   "owed": {
     "someonePays": "מישהו יחזיר לי",

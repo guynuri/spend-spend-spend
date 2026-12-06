@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, LayoutGrid, Plus } from 'lucide-react';
+import { Link } from 'react-router';
+import { ChevronDown, FileSpreadsheet, LayoutGrid, Plus } from 'lucide-react';
 import { post } from '../../api';
 import { Sheet } from '../../components/Sheet';
 import { Button, cx, Field, Input, Segmented, Select, Spinner, Textarea } from '../../components/ui';
@@ -149,6 +150,16 @@ export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange
         <p className="text-sm text-muted">{t('ledger.noAccounts')}</p>
       ) : (
         <div className="flex flex-col gap-4">
+          {/* a whole statement instead of one purchase: straight to the import page, which finds the account from the file */}
+          <Link
+            to="/import"
+            onClick={() => onOpenChange(false)}
+            className="inline-flex min-h-11 items-center justify-center gap-2 self-center rounded-xl border border-border px-3 text-sm font-medium text-accent"
+            data-testid="add-tx-import"
+          >
+            <FileSpreadsheet className="size-4" aria-hidden />
+            {t('quick.importFile')}
+          </Link>
           <div className="flex justify-center">
             <Segmented<'out' | 'in'>
               label={t('ledger.direction')}
