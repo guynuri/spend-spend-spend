@@ -157,7 +157,8 @@ test('card bills: Home shows a bill the app can\'t fully explain; "It\'s a fee" 
   const H = { 'X-MZ': '1', Origin: new URL(page.url()).origin };
   const accounts = (await (await page.request.get('/api/accounts')).json()).accounts as { id: string; name: string; type: string }[];
   const max = accounts.find((a) => a.type === 'credit_card' && a.name === 'Max')!;
-  const bank = accounts.find((a) => a.name === 'Checking')!;
+  // ensureAccountNamed matches by text, so "Main checking" may be the bank account here
+  const bank = accounts.find((a) => a.type === 'checking')!;
   const today = new Date().toISOString().slice(0, 10);
   const cur = today.slice(0, 7);
   const d = new Date(`${cur}-01T00:00:00Z`);
@@ -182,7 +183,8 @@ test('card bills: Home shows a bill the app can\'t fully explain; "It\'s a fee" 
     await bill.getByTestId('card-bill-fee').click();
     await expect(page.getByTestId('add-amount')).toHaveValue('800.00');
     await page.getByTestId('add-tx-save').click();
-    await expect(page.getByTestId('card-bills')).toBeHidden();
+    // other specs' card charges may still be listed; this bill is settled
+    await expect(bill).toBeHidden();
     const fee = ((await (await page.request.get(`/api/transactions?from=${prev}-01&to=${today}&account=${max.id}&q=${encodeURIComponent('Card fee')}`)).json()).items as { id: string }[])[0];
     expect(fee).toBeTruthy();
     made.push(fee!.id);
