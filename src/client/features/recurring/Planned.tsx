@@ -8,8 +8,7 @@ import { Badge, Button, Card, CardTitle, Field, Input, Segmented, Select } from 
 import { Sheet } from '../../components/Sheet';
 import { Money } from '../../components/Money';
 import { DateText } from '../../components/DateText';
-import { AmountInput } from '../../components/AmountInput';
-import { CategorySelect } from '../../components/CategorySelect';
+import { BigAmount, QuickCategoryGrid, rememberCategory } from '../ledger/QuickParts';
 import { useApiMutation } from '../../lib/mutate';
 import { useAccounts } from '../../lib/queries';
 import { useCanWrite, useMe } from '../../lib/session';
@@ -31,6 +30,13 @@ export function PlannedSheet({ open, onOpenChange }: { open: boolean; onOpenChan
   const [dir, setDir] = useState<'out' | 'in'>('out');
   const [payFrom, setPayFrom] = useState('');
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  // the category grid re-reads this device's recent picks each time the sheet opens
+  const [opens, setOpens] = useState(0);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpens((n) => n + 1);
+  }
   const minor = parseMoneyInput(amount);
   const twin = name.trim() && minor ? recurringTwin({ name, amountMinor: minor, income: dir === 'in' }, recurring) : null;
   const from = payFrom || (accounts.find((a) => a.includeInForecast)?.id ? `acc:${accounts.find((a) => a.includeInForecast)!.id}` : '');
@@ -48,8 +54,10 @@ export function PlannedSheet({ open, onOpenChange }: { open: boolean; onOpenChan
       invalidate: PLAN_KEYS,
       successKey: 'ledger.saved',
       onSuccess: () => {
+        if (categoryId) rememberCategory(categoryId);
         setName('');
         setAmount('');
+        setCategoryId(null);
         onOpenChange(false);
       },
     },
@@ -62,41 +70,51 @@ export function PlannedSheet({ open, onOpenChange }: { open: boolean; onOpenChan
       description={t('planned.oneTimeHint')}
       testId="planned-sheet"
       footer={
-        <Button disabled={!name.trim() || !minor || minor <= 0 || !date} busy={save.isPending} onClick={() => save.mutate(undefined)} data-testid="planned-save">
+        <Button className="w-full" disabled={!name.trim() || !minor || minor <= 0 || !date} busy={save.isPending} onClick={() => save.mutate(undefined)} data-testid="planned-save">
           {t('common.save')}
         </Button>
       }
     >
-      <div className="flex flex-col gap-3">
-        <Segmented<'out' | 'in'> label={t('ledger.direction')} value={dir} onChange={setDir} options={[{ value: 'out', label: t('ledger.expense') }, { value: 'in', label: t('ledger.income') }]} />
-        <Field label={t('planned.name')} htmlFor="pl-name">
-          <Input id="pl-name" dir="auto" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} data-testid="planned-name" />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label={t('planned.amount')} htmlFor="pl-amt">
-            <AmountInput id="pl-amt" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="planned-amount" placeholder="0.00" />
-          </Field>
+      {/* the same layout as adding a transaction (QuickParts): amount first, one tap on a category */}
+      <div className="flex flex-col gap-4">
+        <div className="flex justify-center">
+          <Segmented<'out' | 'in'>
+            label={t('ledger.direction')}
+            value={dir}
+            onChange={(v) => {
+              setDir(v);
+              setCategoryId(null);
+            }}
+            options={[
+              { value: 'out', label: t('ledger.expense') },
+              { value: 'in', label: t('ledger.income') },
+            ]}
+          />
+        </div>
+        <BigAmount id="pl-amt" testId="planned-amount" value={amount} onChange={setAmount} income={dir === 'in'} />
+        <QuickCategoryGrid kind={dir === 'out' ? 'expense' : 'income'} value={categoryId} onChange={setCategoryId} opens={opens} />
+        <Input id="pl-name" dir="auto" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('planned.namePlaceholder')} aria-label={t('planned.name')} data-testid="planned-name" />
+        {/* a planned item is about when, so the date and the account stay in view (not behind "More details") */}
+        <div className="grid grid-cols-2 gap-3 [&>*]:min-w-0">
           <Field label={t('planned.date')} htmlFor="pl-date">
             <Input id="pl-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} data-testid="planned-date" />
           </Field>
+          <Field label={t('planned.payFrom')} htmlFor="pl-from">
+            <Select id="pl-from" value={from} onChange={(e) => setPayFrom(e.target.value)} data-testid="planned-from">
+              {accounts.map((a) => (
+                <option key={a.id} value={`acc:${a.id}`}>
+                  {a.name}
+                </option>
+              ))}
+              {cards.map((c) => (
+                <option key={c.id} value={`card:${c.id}`}>
+                  {t('planned.card')}: {c.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
         </div>
-        <Field label={t('planned.payFrom')} htmlFor="pl-from" hint={from.startsWith('card:') ? t('planned.cardHint') : undefined}>
-          <Select id="pl-from" value={from} onChange={(e) => setPayFrom(e.target.value)} data-testid="planned-from">
-            {accounts.map((a) => (
-              <option key={a.id} value={`acc:${a.id}`}>
-                {a.name}
-              </option>
-            ))}
-            {cards.map((c) => (
-              <option key={c.id} value={`card:${c.id}`}>
-                {t('planned.card')}: {c.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label={t('ledger.category')} htmlFor="pl-cat">
-          <CategorySelect id="pl-cat" value={categoryId} onChange={setCategoryId} />
-        </Field>
+        {from.startsWith('card:') && <p className="-mt-2 text-xs text-muted">{t('planned.cardHint')}</p>}
         {twin && (
           <p className="rounded-xl bg-warn/10 p-3 text-sm" role="status" data-testid="planned-twin">
             {t('planned.twin', { name: twin.name })}{' '}
