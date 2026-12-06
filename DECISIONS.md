@@ -570,3 +570,24 @@ Format: date · milestone · what · why · alternatives rejected.
   the last result), the history is built in code so its order is guaranteed, and an unreadable one starts
   over; migration 0027 seeds each used key's history with its existing last result; malformed entries are
   dropped when read; a used key with no recorded result still shows its date.
+
+## D-R36 · 2026-12-06 · Card bills: the monthly check; the unexplained part counts in its own month
+- **The flow it serves:** early in the month the bank file brings the salary and one charge per card (on the
+  2nd, for last month's purchases); then each card's file. Card purchases come from files, Apple Pay and
+  hand entry, and any of them can miss some.
+- **Bill check:** `GET /api/accounts/card-bills` (`?account=` for one card) gives each card account's latest
+  linked bank charge of the last 40 days: the bill, the purchases known for the month it pays, the part not
+  explained ("not itemized"), and `overMinor` when the known purchases exceed that month's charges. Then
+  `possibleDoubles` lists hand-added (or Apple Pay) purchases that look like a file row at a slightly different
+  amount or date (≤ 3 days, ≤ ₪5 or 10 %); exact matches already merge on import. Recent card charges linked
+  to no card are listed too.
+- **Where:** the import page after every import (all cards after a bank file, that card after a card file);
+  Home while a bill has a gap or looks doubled. Per bill: import this card's file (the import page with the
+  card picked), add by hand (the add sheet on that card, dated in the bill's month), "It's a fee" (the same,
+  with the missing amount and "Card fee"), leave it for now (Home only, per device, until the numbers change);
+  for a double, remove the hand-added one.
+- **The month fix:** `transaction_splits.date` (migration 0028, NULL = the transaction's date; `v_lines`
+  uses `COALESCE(s.date, t.date)`). A linked charge's "not itemized" line is dated the last day of the month
+  it pays, so until the card's purchases arrive the unknown part counts in that month, not on the charge's
+  day. The budget banner's link now spans that month and the next (where the charge itself is).
+- **Quick add:** the add sheet links to the import page ("Import a bank or card file").

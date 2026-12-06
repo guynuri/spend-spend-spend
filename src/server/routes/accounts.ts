@@ -5,7 +5,7 @@ import { accountCreate, accountPatch, balanceSet, type Account } from '../../sha
 import { newId, nowIso } from '../lib/crypto';
 import { householdToday } from '../lib/today';
 import { balancesAt, snapshotsAndVariance } from '../db/sql/balances';
-import { refreshCardPayments } from '../db/sql/cards';
+import { cardBills, refreshCardPayments } from '../db/sql/cards';
 
 export const accountRoutes = tenantGroup();
 
@@ -34,6 +34,12 @@ async function checkOwner(db: ReturnType<typeof tctx>['db'], owner: string | nul
   if (!owner) return;
   if (!(await db.first('SELECT 1 FROM memberships WHERE household_id = ?1 AND user_id = ?2', owner))) throw new HttpError(400, 'not_a_member', 'Not a member of this household');
 }
+
+/** The bill check (D-R36): recent card bills next to the purchases the app knows; ?account= for one card. */
+accountRoutes.get('/card-bills', async (c) => {
+  const { db, hh } = tctx(c);
+  return c.json(await cardBills(db, householdToday(hh), c.req.query('account') || undefined));
+});
 
 accountRoutes.get('/', async (c) => {
   const { db, hh } = tctx(c);

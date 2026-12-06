@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import { BASE, DB, addMember, call, json, makeUser, ownerSetup, sessionFor } from './helpers';
 import { addMonths, monthOf, todayInTz } from '../../src/shared/dates';
 import type { BudgetView } from '../../src/shared/domain/budget';
+import type { CardBills } from '../../src/shared/domain/cards';
 import type { Tx } from '../../src/shared/schemas/ledger';
 
 /** A Max export with these rows (date dd-mm-yyyy, business, charged amount). */
@@ -70,9 +71,11 @@ describe('card accounts, Apple Pay captures and shared files (D-R20)', () => {
     expect(t.cardAccountId).toBe(max);
     expect(t.splits.map((s) => s.amountMinor).sort((a, b) => a - b)).toEqual([-65410, -34590]);
     const budget = async (month: string) => (await json<BudgetView>('GET', `/api/budgets?month=${month}`, { cookie })).body;
-    expect((await budget(monthOf(today))).unsplitCardMinor).toBe(65410);
-    expect((await budget(monthOf(today))).totals.expensesMinor).toBe(65410); // the paid part is a transfer
-    expect((await budget(prev)).totals.expensesMinor).toBe(34590); // the purchases, when they happened
+    // the part not itemized counts in the purchases' month, not on the day the bank charged (D-R36)
+    expect((await budget(monthOf(today))).unsplitCardMinor).toBe(0);
+    expect((await budget(monthOf(today))).totals.expensesMinor).toBe(0); // the paid part is a transfer
+    expect((await budget(prev)).unsplitCardMinor).toBe(65410);
+    expect((await budget(prev)).totals.expensesMinor).toBe(100000); // the purchases + the unknown part, when they happened
 
     // the rest of the month's purchases arrive (via the import page this time): nothing left unitemized
     const imp = await json<{ importId: string }>('POST', '/api/imports', { cookie, body: { accountId: max, parserId: 'max', fileName: 'max.xlsx', fileHash: 'e'.repeat(64), period: null, rowsTotal: 1, rowsError: 0, closingBalance: null } });
@@ -80,7 +83,8 @@ describe('card accounts, Apple Pay captures and shared files (D-R20)', () => {
     await json('POST', `/api/imports/${imp.body.importId}/commit`, { cookie, body: {} });
     t = await tx();
     expect(t.splits.map((s) => s.amountMinor)).toEqual([-100000]);
-    expect((await budget(monthOf(today))).unsplitCardMinor).toBe(0);
+    expect((await budget(prev)).unsplitCardMinor).toBe(0);
+    expect((await budget(prev)).totals.expensesMinor).toBe(100000);
     // the card account owes nothing more for that cycle: purchases − bill paid
     const accs = (await json<{ accounts: { id: string; balanceMinor: number }[] }>('GET', '/api/accounts', { cookie })).body.accounts;
     expect(accs.find((a) => a.id === max)!.balanceMinor).toBe(0);
@@ -191,5 +195,41 @@ describe('card accounts, Apple Pay captures and shared files (D-R20)', () => {
     expect((await json('PATCH', '/api/household', { cookie: await sessionFor(member, o.householdId), body: { shortcutPurchaseLink: null } })).status).toBe(403);
     // the hook needs no CSRF headers, and a session cookie alone doesn't open it
     expect((await call('POST', '/api/hook/purchase', { cookie, body: { merchant: 'x', amount: 1 } })).status).toBe(401);
+  });
+
+  it('checks each card bill against the purchases it knows; a near-double from the file is flagged (D-R36)', async () => {
+    const o = await ownerSetup();
+    const cookie = o.cookie;
+    const today = todayInTz('Asia/Jerusalem');
+    const cur = monthOf(today);
+    const prev = addMonths(cur, -1);
+    const bank = (await json<{ id: string }>('POST', '/api/accounts', { cookie, body: { name: 'Checking', type: 'checking', openingBalanceMinor: 0, openingDate: `${prev}-01` } })).body.id;
+    const max = (await json<{ id: string }>('POST', '/api/accounts', { cookie, body: { name: 'Max', type: 'credit_card', bankId: 'max', accountMask: '1111' } })).body.id;
+    await json('POST', '/api/accounts', { cookie, body: { name: 'Cal', type: 'credit_card', bankId: 'cal' } });
+    const add = (accountId: string, date: string, amountMinor: number, description: string) => json<Tx>('POST', '/api/transactions', { cookie, body: { date, amountMinor, direction: 'out', description, accountId } });
+    // what Apple Pay / the user caught last month, then the bank's charges on the 1st
+    await add(max, `${prev}-03`, 61200, 'Shufersal');
+    const aroma = await add(max, `${prev}-12`, 5200, 'Aroma');
+    await add(bank, `${cur}-01`, 100000, 'מקס איט פיננסים');
+    const cal = await add(bank, `${cur}-01`, 9500, 'כאל');
+    const bills = async (q = '') => (await json<CardBills>('GET', `/api/accounts/card-bills${q}`, { cookie })).body;
+    let b = await bills();
+    expect(b.bills).toHaveLength(1);
+    expect(b.bills[0]).toMatchObject({ accountId: max, cycle: prev, billMinor: 100000, knownMinor: 66400, purchases: 2, unitemizedMinor: 33600, overMinor: 0, doubles: [], noFile: true });
+    // Cal has no purchases yet, so which card its charge pays isn't settled automatically
+    expect(b.unlinked.map((u) => u.id)).toEqual([cal.body.id]);
+
+    // the card file: Shufersal merges (exact), Aroma was billed ₪50 (no merge), IKEA is new
+    const imp = await json<{ importId: string }>('POST', '/api/imports', { cookie, body: { accountId: max, parserId: 'max', fileName: 'max.xlsx', fileHash: 'a'.repeat(64), period: null, rowsTotal: 3, rowsError: 0, closingBalance: null } });
+    const row = (n: number, date: string, amountMinor: number, description: string) => ({ row: n, date, valueDate: null, amountMinor, description, reference: null, operationType: null, balanceMinor: null, occ: 1 });
+    await json('POST', `/api/imports/${imp.body.importId}/rows`, { cookie, body: { rows: [row(1, `${prev}-03`, -61200, 'שופרסל'), row(2, `${prev}-13`, -5000, 'AROMA TLV'), row(3, `${prev}-20`, -33800, 'IKEA')] } });
+    expect((await json<{ rowsMerged: number; rowsInserted: number }>('POST', `/api/imports/${imp.body.importId}/commit`, { cookie, body: {} })).body).toMatchObject({ rowsMerged: 1, rowsInserted: 2 });
+    b = await bills(`?account=${max}`);
+    expect(b.unlinked).toEqual([]);
+    expect(b.bills[0]).toMatchObject({ knownMinor: 105200, unitemizedMinor: 0, overMinor: 5200, noFile: false });
+    expect(b.bills[0]!.doubles).toEqual([{ handId: aroma.body.id, hand: { date: `${prev}-12`, amountMinor: -5200, description: 'Aroma' }, file: { date: `${prev}-13`, amountMinor: -5000, description: 'AROMA TLV' } }]);
+    // removing the hand-added one settles it
+    expect((await json('DELETE', `/api/transactions/${aroma.body.id}`, { cookie })).status).toBe(200);
+    expect((await bills()).bills[0]).toMatchObject({ knownMinor: 100000, unitemizedMinor: 0, overMinor: 0, doubles: [] });
   });
 });

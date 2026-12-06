@@ -27,6 +27,7 @@ import { InsightList } from './Insights';
 import { UnsplitCardBanner } from '../ledger/UnsplitCardBanner';
 import { ReviewDueCard } from '../review/DueCard';
 import { ReminderCards } from './ReminderCards';
+import { CardBills } from '../cards/CardBills';
 import { RecapCard } from './RecapCard';
 import { WhoPaid } from './WhoPaid';
 import { UsualMonthCard } from './UsualMonthCard';
@@ -327,6 +328,7 @@ export function Component() {
       <PageHeader title={title} subtitle={<PeriodLabel month={d.month} cal={cal} />} actions={customize} />
       <ReviewDueCard />
       <ReminderCards />
+      <CardBills mode="home" />
       <RecapCard />
       {d.isLatestData && (
         <p className="rounded-2xl bg-warn/10 p-3 text-sm text-warn" data-testid="latest-data-banner">

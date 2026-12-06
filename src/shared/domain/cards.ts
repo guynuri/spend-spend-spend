@@ -76,3 +76,82 @@ export function cardPaymentParts(chargeMinor: number, coveredMinor: number): { p
   const unitemizedMinor = Math.max(0, Math.min(a, a - Math.max(0, coveredMinor)));
   return { paidMinor: a - unitemizedMinor, unitemizedMinor };
 }
+
+/** A purchase on a card account, for the bill check (D-R36). */
+export interface CardRow {
+  id: string;
+  date: string;
+  amountMinor: number;
+  description: string;
+  /** added by hand or by Apple Pay and never matched with a file row */
+  byHand: boolean;
+}
+
+/** A purchase added by hand (or Apple Pay) that the card file seems to hold too, at a slightly different amount or date. */
+export interface CardDouble {
+  handId: string;
+  hand: { date: string; amountMinor: number; description: string };
+  file: { date: string; amountMinor: number; description: string };
+}
+
+const dayDiff = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
+
+/**
+ * Hand-added purchases that look like a row of the card file: within 3 days, and an amount within ₪5 or
+ * 10 % (a tip, rounding, a price that changed). An exact match merges on import, so what is left here is
+ * either a near match or one added by hand after the file. Each file row pairs at most once, closest first.
+ */
+export function possibleDoubles(rows: CardRow[]): CardDouble[] {
+  const hand = rows.filter((r) => r.byHand);
+  const file = rows.filter((r) => !r.byHand);
+  const cands: { h: CardRow; f: CardRow; score: number }[] = [];
+  for (const h of hand)
+    for (const f of file) {
+      const d = dayDiff(h.date, f.date);
+      const a = Math.abs(h.amountMinor - f.amountMinor);
+      if (Math.sign(h.amountMinor) !== Math.sign(f.amountMinor) || d > 3 || a > Math.max(500, Math.abs(f.amountMinor) * 0.1)) continue;
+      cands.push({ h, f, score: a * 10 + d });
+    }
+  cands.sort((x, y) => x.score - y.score);
+  const usedH = new Set<string>();
+  const usedF = new Set<string>();
+  const out: CardDouble[] = [];
+  for (const c of cands) {
+    if (usedH.has(c.h.id) || usedF.has(c.f.id)) continue;
+    usedH.add(c.h.id);
+    usedF.add(c.f.id);
+    out.push({ handId: c.h.id, hand: { date: c.h.date, amountMinor: c.h.amountMinor, description: c.h.description }, file: { date: c.f.date, amountMinor: c.f.amountMinor, description: c.f.description } });
+  }
+  return out;
+}
+
+/** One card's bill as charged by the bank, next to what the app knows about that card's month (D-R36). */
+export interface CardBill {
+  chargeId: string;
+  accountId: string;
+  /** the bank's charge date */
+  date: string;
+  /** the purchases' month this bill pays */
+  cycle: MonthStr;
+  billMinor: number;
+  /** purchases on the card account in that month, net of refunds */
+  knownMinor: number;
+  purchases: number;
+  /** the part of the bill no purchase explains (still counted as spending) */
+  unitemizedMinor: number;
+  /** known purchases above the month's bills: something may be counted twice */
+  overMinor: number;
+  /** only when overMinor > 0 */
+  doubles: CardDouble[];
+  /** the account has no rows from a card file for that month (nothing imported yet) */
+  noFile: boolean;
+}
+
+export interface CardBills {
+  bills: CardBill[];
+  /** recent card charges not linked to any card account (which card they pay is unclear) */
+  unlinked: { id: string; date: string; amountMinor: number; description: string }[];
+}
+
+/** How many days back a bank's card charge still shows in the bill check. */
+export const BILL_WINDOW_DAYS = 40;

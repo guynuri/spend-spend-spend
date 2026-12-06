@@ -48,7 +48,15 @@ const GRID = 7;
  * account are the defaults; date, account and notes sit behind "More details". The grid shows this
  * device's recently used categories first, then the household's in their usual order.
  */
-export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+/** Opened from a card bill (D-R36): the purchase goes on that card account, in the bill's month. */
+export interface AddPreset {
+  accountId: string;
+  date: string;
+  amountMinor?: number;
+  description?: string;
+}
+
+export function AddTxSheet({ open, onOpenChange, preset }: { open: boolean; onOpenChange: (v: boolean) => void; preset?: AddPreset }) {
   const { t, i18n } = useTranslation();
   const fmt = useFormatDate();
   const pf = useParamFormatter();
@@ -80,7 +88,14 @@ export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange
     setWasOpen(open);
     if (open) {
       setOpens((n) => n + 1);
-      setAccountId(read(LS_ACCOUNT) ?? '');
+      setAccountId(preset?.accountId ?? read(LS_ACCOUNT) ?? '');
+      if (preset) {
+        setDirection('out');
+        setDate(preset.date);
+        setAmount(preset.amountMinor ? minorToInput(preset.amountMinor) : '');
+        setDescription(preset.description ?? '');
+        setDetails(true);
+      }
     }
   }
   const minor = parseMoneyInput(amount);
@@ -116,7 +131,8 @@ export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange
       invalidate: [...LEDGER_DEPENDENT],
       successKey: 'ledger.saved',
       onSuccess: () => {
-        write(LS_ACCOUNT, acc);
+        // a purchase added for a card bill doesn't change this device's usual account
+        if (!preset) write(LS_ACCOUNT, acc);
         if (categoryId) write(LS_RECENT, JSON.stringify([categoryId, ...recentIds().filter((x) => x !== categoryId)].slice(0, 12)));
         setAmount('');
         setDescription('');

@@ -19,6 +19,7 @@ import { toWire, type ImportSummary, type PreviewResponse, type PreviewRow, type
 import { Mapper } from './Mapper';
 import { decideParse, download, errorReportCsv, FileError, parseFile, type Parsed } from './parseFile';
 import { AiSuggestButton } from '../ai/AiSuggest';
+import { CardBills } from '../cards/CardBills';
 
 const ACCEPT = '.xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv';
 const countTiles = (c: Record<RowStatus, number>, errors: number) =>
@@ -577,6 +578,19 @@ export function Component() {
                 </div>
               </div>
             </Card>
+          )}
+          {/* the bill check (D-R36): after a bank file, every card's bill; after a card file, that card's */}
+          {step === 'done' && summary && (
+            <CardBills
+              mode="import"
+              accountId={allAccounts.some((a) => a.id === acc && isCard(a)) ? acc : undefined}
+              onImport={(id) => {
+                reset();
+                setAutoPicked(false);
+                setAccountId(id);
+                window.scrollTo({ top: 0 });
+              }}
+            />
           )}
         </>
       )}

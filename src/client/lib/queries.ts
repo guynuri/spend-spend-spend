@@ -23,7 +23,7 @@ export function useCategoryMap() {
   return new Map((q.data?.categories ?? []).map((c) => [c.id, c]));
 }
 /** Every query that depends on transactions (invalidate after any ledger write). */
-export const LEDGER_DEPENDENT: readonly (readonly string[])[] = [['transactions'], ['accounts'], ['me'], ['budget'], ['dashboard'], ['forecast'], ['trends'], ['upcoming'], ['recurring'], ['health'], ['review'], ['goals'], ['imports']];
+export const LEDGER_DEPENDENT: readonly (readonly string[])[] = [['transactions'], ['accounts'], ['me'], ['budget'], ['dashboard'], ['forecast'], ['trends'], ['upcoming'], ['recurring'], ['health'], ['review'], ['goals'], ['imports'], ['card-bills']];
 
 /** Household members (name + id), for "whose account" and "who paid". */
 export function useMembers() {

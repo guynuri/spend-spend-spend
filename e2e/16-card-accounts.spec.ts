@@ -7,15 +7,17 @@ import { ensureAccountNamed, expectNoHorizontalOverflow } from './helpers';
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async ({ browser }) => ensureAdmin(browser));
 
-function maxFile() {
+function maxFile(rows: (string | number | null)[][] = [
+  ['04-10-2026', 'רמי לוי', 'מזון', '1111', 'רגילה', 245.9, '₪', 245.9, '₪', '10-11-2026', null],
+  ['12-10-2026', 'ZARA ONLINE', 'אופנה', '1111', 'רגילה', 180, '₪', 180, '₪', '10-11-2026', null],
+]) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(
     wb,
     XLSX.utils.aoa_to_sheet([
       ['כל המשתמשים (1)'],
       ['תאריך עסקה', 'שם בית העסק', 'קטגוריה', '4 ספרות אחרונות של כרטיס האשראי', 'סוג עסקה', 'סכום חיוב', 'מטבע חיוב', 'סכום עסקה מקורי', 'מטבע עסקה מקורי', 'תאריך חיוב', 'הערות'],
-      ['04-10-2026', 'רמי לוי', 'מזון', '1111', 'רגילה', 245.9, '₪', 245.9, '₪', '10-11-2026', null],
-      ['12-10-2026', 'ZARA ONLINE', 'אופנה', '1111', 'רגילה', 180, '₪', 180, '₪', '10-11-2026', null],
+      ...rows,
     ]),
     'Sheet1',
   );
@@ -148,3 +150,50 @@ async function sharedLinkFlow(page: Page) {
   await card.getByTestId('admin-shortcut-remove-purchase').click();
   await expect(card.getByTestId('admin-shortcut-current-purchase')).toHaveCount(0);
 }
+
+test('card bills: Home shows a bill the app can\'t fully explain; "It\'s a fee" settles it; the import page shows it after a file (D-R36)', async ({ page }) => {
+  await signIn(page, 'admin');
+  await ensureAccountNamed(page, 'Checking');
+  const H = { 'X-MZ': '1', Origin: new URL(page.url()).origin };
+  const accounts = (await (await page.request.get('/api/accounts')).json()).accounts as { id: string; name: string; type: string }[];
+  const max = accounts.find((a) => a.type === 'credit_card' && a.name === 'Max')!;
+  const bank = accounts.find((a) => a.name === 'Checking')!;
+  const today = new Date().toISOString().slice(0, 10);
+  const cur = today.slice(0, 7);
+  const d = new Date(`${cur}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  const prev = d.toISOString().slice(0, 7);
+  const made: string[] = [];
+  const add = async (accountId: string, date: string, amountMinor: number, description: string) => {
+    const r = await page.request.post('/api/transactions', { headers: H, data: { date, amountMinor, direction: 'out', description, accountId } });
+    expect(r.status()).toBe(201);
+    made.push(((await r.json()) as { id: string }).id);
+  };
+  try {
+    await add(max.id, `${prev}-10`, 20000, 'Cafe bill check');
+    await add(bank.id, `${cur}-01`, 100000, 'מקס איט פיננסים');
+    await page.goto('/');
+    const bill = page.getByTestId('card-bills').getByTestId('card-bill').filter({ hasText: 'Max' });
+    await expect(bill).toHaveAttribute('data-unitemized', '80000');
+    await expectNoHorizontalOverflow(page);
+    await page.getByTestId('card-bills').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'e2e/screenshots/en/state-card-bills.png' });
+    // "It's a fee": the add sheet on the card, the missing amount filled in
+    await bill.getByTestId('card-bill-fee').click();
+    await expect(page.getByTestId('add-amount')).toHaveValue('800.00');
+    await page.getByTestId('add-tx-save').click();
+    await expect(page.getByTestId('card-bills')).toBeHidden();
+    const fee = ((await (await page.request.get(`/api/transactions?from=${prev}-01&to=${today}&account=${max.id}&q=${encodeURIComponent('Card fee')}`)).json()).items as { id: string }[])[0];
+    expect(fee).toBeTruthy();
+    made.push(fee!.id);
+    // after a card file, the import page shows that card's bill
+    await page.goto('/import');
+    await page.getByTestId('import-file').setInputFiles({ name: 'max.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: maxFile([[`10-${prev.slice(5)}-${prev.slice(0, 4)}`, 'Cafe bill check', 'מזון', '1111', 'רגילה', 200, '₪', 200, '₪', null, null]]) });
+    // the hand-added purchase is in the file: it merges, so the bill stays explained
+    await page.getByTestId('import-commit').click();
+    await expect(page.getByTestId('import-done')).toBeVisible();
+    await expect(page.getByTestId('card-bills').getByTestId('card-bill-ok')).toBeVisible();
+  } finally {
+    for (const id of made) await page.request.delete(`/api/transactions/${id}`, { headers: H });
+  }
+});

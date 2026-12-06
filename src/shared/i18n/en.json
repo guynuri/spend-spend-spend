@@ -1752,5 +1752,28 @@
     "grip": "Move {{name}}",
     "hint": "Drag to change the order, or use the up and down arrow keys.",
     "moved": "{{name}}: position {{n}} of {{total}}"
+  },
+  "cardBills": {
+    "title": "Card bills",
+    "summaryMissing": "Not explained yet:",
+    "pays": "{{month}} purchases · charged {{date}}",
+    "known_one": "{{count}} purchase we know about:",
+    "known_other": "{{count}} purchases we know about:",
+    "explained": "Fully explained by the purchases on the card.",
+    "missing": "Not explained yet:",
+    "missingHint": "Still counted as spending, in {{month}}. Import the card's file, or add what you remember.",
+    "over": "The purchases we know are more than the bill by",
+    "overHint": "Something may be counted twice, or belong to the next bill. Check this month's purchases on the card.",
+    "doubleHand": "Added by hand:",
+    "doubleFile": "looks like this row from the file:",
+    "removeHand": "Remove the one added by hand",
+    "removed": "Removed",
+    "importFile": "Import this card's file",
+    "addByHand": "Add by hand",
+    "fee": "It's a fee",
+    "feeName": "Card fee",
+    "leave": "Leave it for now",
+    "unlinked": "A card charge isn't linked to a card yet: {{name}}",
+    "pickCard": "Open it and pick the card"
   }
 }
