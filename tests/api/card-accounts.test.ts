@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { exports } from 'cloudflare:workers';
 import * as XLSX from 'xlsx';
 import { BASE, DB, addMember, call, json, makeUser, ownerSetup, sessionFor } from './helpers';
-import { addMonths, monthOf, todayInTz } from '../../src/shared/dates';
+import { addMonths, monthEnd, monthOf, todayInTz } from '../../src/shared/dates';
 import type { BudgetView } from '../../src/shared/domain/budget';
 import type { CardBills } from '../../src/shared/domain/cards';
 import type { Tx } from '../../src/shared/schemas/ledger';
@@ -216,6 +216,11 @@ describe('card accounts, Apple Pay captures and shared files (D-R20)', () => {
     let b = await bills();
     expect(b.bills).toHaveLength(1);
     expect(b.bills[0]).toMatchObject({ accountId: max, cycle: prev, billMinor: 100000, knownMinor: 66400, purchases: 2, unitemizedMinor: 33600, overMinor: 0, doubles: [], noFile: true });
+    // a drill-down into last month's card charges finds this charge (its unexplained part counts there);
+    // browsing last month's rows doesn't
+    const list = async (q: string) => (await json<{ items: Tx[] }>('GET', `/api/transactions?from=${prev}-01&to=${monthEnd(prev)}${q}`, { cookie })).body.items.map((t) => t.description);
+    expect(await list('&kind=card_lump')).toContain('מקס איט פיננסים');
+    expect(await list('')).not.toContain('מקס איט פיננסים');
     // Cal has no purchases yet, so which card its charge pays isn't settled automatically
     expect(b.unlinked.map((u) => u.id)).toEqual([cal.body.id]);
 
@@ -231,5 +236,8 @@ describe('card accounts, Apple Pay captures and shared files (D-R20)', () => {
     // removing the hand-added one settles it
     expect((await json('DELETE', `/api/transactions/${aroma.body.id}`, { cookie })).status).toBe(200);
     expect((await bills()).bills[0]).toMatchObject({ knownMinor: 100000, unitemizedMinor: 0, overMinor: 0, doubles: [] });
+    // a second charge for the same month: the check adds both up
+    await add(bank, `${cur}-01`, 20000, 'מקס איט פיננסים');
+    expect((await bills()).bills[0]).toMatchObject({ billMinor: 120000, knownMinor: 100000, unitemizedMinor: 20000, overMinor: 0 });
   });
 });

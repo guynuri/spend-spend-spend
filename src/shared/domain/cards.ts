@@ -133,11 +133,12 @@ export interface CardBill {
   date: string;
   /** the purchases' month this bill pays */
   cycle: MonthStr;
+  /** every bank charge of this card for that month, added up */
   billMinor: number;
   /** purchases on the card account in that month, net of refunds */
   knownMinor: number;
   purchases: number;
-  /** the part of the bill no purchase explains (still counted as spending) */
+  /** the part of those charges no purchase explains (still counted as spending) */
   unitemizedMinor: number;
   /** known purchases above the month's bills: something may be counted twice */
   overMinor: number;

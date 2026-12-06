@@ -38,7 +38,16 @@ function filterSql(c: Ctx) {
   const { cal } = householdCals(tctx(c).hh);
   const from = f.from ?? cal.start(cal.of(today));
   const to = f.to ?? cal.end(cal.of(today));
-  const where: string[] = ['t.household_id = ?1', 't.date >= ?2', 't.date <= ?3'];
+  // A drill-down (a category, or card charges) also lists a transaction whose split line counts in the range on
+  // another date: a card charge's unexplained part counts in its purchases' month (D-R36). Plain browsing
+  // stays by the transaction's own date, so a month's rows and totals don't repeat the next month's charges.
+  const bySplitDate = !!f.category || !!f.kind;
+  const where: string[] = [
+    't.household_id = ?1',
+    bySplitDate
+      ? '(t.date >= ?2 AND t.date <= ?3 OR EXISTS (SELECT 1 FROM transaction_splits sd WHERE sd.household_id = ?1 AND sd.transaction_id = t.id AND sd.date >= ?2 AND sd.date <= ?3))'
+      : 't.date >= ?2 AND t.date <= ?3',
+  ];
   const params: (string | number)[] = [from, to];
   const p = () => `?${params.length + 2}`; // ?1 is the household id
   if (f.account) {

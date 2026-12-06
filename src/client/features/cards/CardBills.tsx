@@ -180,39 +180,44 @@ function BillRow({ b, mode, onAdd, onLeave, onImport }: { b: CardBill; mode: 'ho
           )}
         </div>
       )}
-      {b.unitemizedMinor > 0 && canWrite && (
+      {((b.unitemizedMinor > 0 && canWrite) || mode === 'home') && (
         <div className="flex flex-wrap gap-2">
-          <Link
-            to={`/import?account=${b.accountId}`}
-            // already on the import page: start over there with this card picked
-            onClick={(e) => {
-              if (!onImport) return;
-              e.preventDefault();
-              onImport(b.accountId);
-            }}
-            className={cx('inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium', b.noFile || mode === 'home' ? 'bg-accent text-accent-fg' : 'border border-border text-accent')}
-            data-testid="card-bill-import"
-          >
-            {t('cardBills.importFile')}
-          </Link>
-          <Button size="sm" variant="secondary" onClick={() => onAdd({ accountId: b.accountId, date })} data-testid="card-bill-add">
-            {t('cardBills.addByHand')}
-          </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() =>
-              onAdd({
-                accountId: b.accountId,
-                date,
-                amountMinor: b.unitemizedMinor,
-                description: t('cardBills.feeName'),
-              })
-            }
-            data-testid="card-bill-fee"
-          >
-            {t('cardBills.fee')}
-          </Button>
+          {b.unitemizedMinor > 0 && canWrite && (
+            <>
+              <Link
+                to={`/import?account=${b.accountId}`}
+                // already on the import page: start over there with this card picked
+                onClick={(e) => {
+                  if (!onImport) return;
+                  e.preventDefault();
+                  onImport(b.accountId);
+                }}
+                className={cx('inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium', b.noFile || mode === 'home' ? 'bg-accent text-accent-fg' : 'border border-border text-accent')}
+                data-testid="card-bill-import"
+              >
+                {t('cardBills.importFile')}
+              </Link>
+              <Button size="sm" variant="secondary" onClick={() => onAdd({ accountId: b.accountId, date })} data-testid="card-bill-add">
+                {t('cardBills.addByHand')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() =>
+                  onAdd({
+                    accountId: b.accountId,
+                    date,
+                    amountMinor: b.unitemizedMinor,
+                    description: t('cardBills.feeName'),
+                  })
+                }
+                data-testid="card-bill-fee"
+              >
+                {t('cardBills.fee')}
+              </Button>
+            </>
+          )}
+          {/* every bill on Home can be left for now (kept on this device, so viewers can too) */}
           {mode === 'home' && (
             <Button size="sm" variant="ghost" onClick={onLeave} data-testid="card-bill-leave">
               {t('cardBills.leave')}

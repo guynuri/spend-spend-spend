@@ -1,6 +1,8 @@
 -- A split line may count on another date than its transaction (D-R36): the part of a card charge that no
 -- known purchase explains belongs to the month of those purchases (the billing cycle), not to the day the
--- bank charged the card. NULL = the transaction's date, as before.
+-- bank charged the card. NULL = the transaction's date, as before. The next card refresh after this migration
+-- re-dates every linked charge's unexplained part, so past months' totals move by that part (on purpose: those
+-- amounts were spent in the earlier month).
 ALTER TABLE transaction_splits ADD COLUMN date TEXT;
 
 DROP VIEW v_lines;

@@ -166,16 +166,19 @@ export function AddTxSheet({ open, onOpenChange, preset }: { open: boolean; onOp
         <p className="text-sm text-muted">{t('ledger.noAccounts')}</p>
       ) : (
         <div className="flex flex-col gap-4">
-          {/* a whole statement instead of one purchase: straight to the import page, which finds the account from the file */}
-          <Link
-            to="/import"
-            onClick={() => onOpenChange(false)}
-            className="inline-flex min-h-11 items-center justify-center gap-2 self-center rounded-xl border border-border px-3 text-sm font-medium text-accent"
-            data-testid="add-tx-import"
-          >
-            <FileSpreadsheet className="size-4" aria-hidden />
-            {t('quick.importFile')}
-          </Link>
+          {/* a whole statement instead of one purchase: straight to the import page, which finds the account from the file
+              (not when opened for a card bill: that bill offers its own import, and it may be on the import page already) */}
+          {!preset && (
+            <Link
+              to="/import"
+              onClick={() => onOpenChange(false)}
+              className="inline-flex min-h-11 items-center justify-center gap-2 self-center rounded-xl border border-border px-3 text-sm font-medium text-accent"
+              data-testid="add-tx-import"
+            >
+              <FileSpreadsheet className="size-4" aria-hidden />
+              {t('quick.importFile')}
+            </Link>
+          )}
           <div className="flex justify-center">
             <Segmented<'out' | 'in'>
               label={t('ledger.direction')}

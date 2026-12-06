@@ -585,9 +585,13 @@ Format: date · milestone · what · why · alternatives rejected.
   Home while a bill has a gap or looks doubled. Per bill: import this card's file (the import page with the
   card picked), add by hand (the add sheet on that card, dated in the bill's month), "It's a fee" (the same,
   with the missing amount and "Card fee"), leave it for now (Home only, per device, until the numbers change);
-  for a double, remove the hand-added one.
+  for a double, remove the hand-added one. Every bill on Home can be left for now, by any member.
 - **The month fix:** `transaction_splits.date` (migration 0028, NULL = the transaction's date; `v_lines`
   uses `COALESCE(s.date, t.date)`). A linked charge's "not itemized" line is dated the last day of the month
   it pays, so until the card's purchases arrive the unknown part counts in that month, not on the charge's
-  day. The budget banner's link now spans that month and the next (where the charge itself is).
+  day. This applies to past charges too: the first refresh after the migration moves each one's unexplained
+  part a month back, so earlier months' totals (and reviews made since) can shift by that part; accepted, since
+  that is when the money was spent. A drill-down list (a category, or card charges) also lists a transaction
+  whose split counts in its range on another date; plain month browsing stays by the transaction's own date.
+- **Several charges for one month** (a second charge, an early payment) are added up in the check.
 - **Quick add:** the add sheet links to the import page ("Import a bank or card file").

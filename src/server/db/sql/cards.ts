@@ -191,7 +191,9 @@ export async function cardBills(q: TenantDb, today: string, accountId?: string):
       monthEnd(cycle),
     );
     const knownMinor = -rows.reduce((x, r) => x + r.a, 0);
-    const billsMinor = -all.filter((x) => x.acc === c.acc && cycleMonth(x.date) === cycle).reduce((x, r) => x + r.a, 0);
+    // every charge of this card for that month (an early payment, a second charge) makes up its bill
+    const cycleCharges = all.filter((x) => x.acc === c.acc && cycleMonth(x.date) === cycle);
+    const billsMinor = -cycleCharges.reduce((x, r) => x + r.a, 0);
     const overMinor = Math.max(0, knownMinor - billsMinor);
     const fromFile = (r: (typeof rows)[number]) => !!r.import_id || !!r.merged_import_id || r.source === 'import';
     bills.push({
@@ -199,10 +201,10 @@ export async function cardBills(q: TenantDb, today: string, accountId?: string):
       accountId: c.acc,
       date: c.date,
       cycle,
-      billMinor: -c.a,
+      billMinor: billsMinor,
       knownMinor,
       purchases: rows.filter((r) => r.a < 0).length,
-      unitemizedMinor: c.u,
+      unitemizedMinor: cycleCharges.reduce((x, r) => x + r.u, 0),
       overMinor,
       doubles: overMinor > 0 ? possibleDoubles(rows.map((r) => ({ id: r.id, date: r.date, amountMinor: r.a, description: r.description, byHand: !fromFile(r) }))) : [],
       noFile: !rows.some(fromFile),
