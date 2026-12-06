@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
-import { cardPaymentParts, chooseCardAccount, cycleMonth, issuerOf } from '../../src/shared/domain/cards';
+import { cardPaymentParts, chooseCardAccount, cycleMonth, issuerOf, possibleDoubles } from '../../src/shared/domain/cards';
 import { isNameOnly, matchCaptureCard, parsePaidAmount, readPurchase } from '../../src/shared/domain/capture';
 import { cardAccountResult, installmentOf } from '../../src/shared/import/cardAccount';
 import { pickParser } from '../../src/shared/import/registry';
@@ -141,5 +141,20 @@ describe('a name without an amount (Wallet transaction passed on as is)', () => 
     for (const s of ['Aroma Tel Aviv', '7-Eleven', 'Super-Pharm 24', 'ארומה']) expect(isNameOnly(s), s).toBe(true);
     for (const s of ['', 'Aroma ₪18', 'Cafe 12.50', '88 ש״ח', 'Merchant: Aroma\nAmount: \nCard or Pass: Max', 'סוחר: ארומה', '{"merchant":"x"}', 'merchant=x&amount=1'])
       expect(isNameOnly(s), s).toBe(false);
+  });
+});
+
+describe('possibleDoubles (D-R36)', () => {
+  const r = (id: string, date: string, amountMinor: number, byHand: boolean) => ({ id, date, amountMinor, description: id, byHand });
+  it('pairs a hand-added purchase with a close file row, closest first, each row once', () => {
+    const rows = [r('hand52', '2026-11-12', -5200, true), r('file50', '2026-11-13', -5000, false), r('file48', '2026-11-12', -4800, false), r('hand20', '2026-11-12', -2000, true)];
+    expect(possibleDoubles(rows).map((d) => [d.handId, d.file.description])).toEqual([['hand52', 'file50']]);
+  });
+  it('ignores rows more than 3 days apart, amounts too far apart, and refunds against purchases', () => {
+    expect(possibleDoubles([r('h', '2026-11-01', -5000, true), r('f', '2026-11-05', -5000, false)])).toEqual([]);
+    expect(possibleDoubles([r('h', '2026-11-01', -10000, true), r('f', '2026-11-01', -8000, false)])).toEqual([]);
+    expect(possibleDoubles([r('h', '2026-11-01', -5000, true), r('f', '2026-11-01', 5000, false)])).toEqual([]);
+    // 10 % of a large amount still counts (a tip)
+    expect(possibleDoubles([r('h', '2026-11-01', -40000, true), r('f', '2026-11-02', -37000, false)])).toHaveLength(1);
   });
 });

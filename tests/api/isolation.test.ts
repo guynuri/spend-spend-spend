@@ -48,6 +48,7 @@ export const ROUTES: Record<string, Cls> = {
   'POST /api/household/members/:userId/recovery': 'tenant',
   'POST /api/household/sample-data': 'tenant',
   'GET /api/accounts': 'tenant',
+  'GET /api/accounts/card-bills': 'tenant',
   'POST /api/accounts': 'tenant',
   'PATCH /api/accounts/:id': 'tenant',
   'DELETE /api/accounts/:id': 'tenant',

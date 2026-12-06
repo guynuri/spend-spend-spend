@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, LayoutGrid, Plus } from 'lucide-react';
+import { Link } from 'react-router';
+import { ChevronDown, FileSpreadsheet, LayoutGrid, Plus } from 'lucide-react';
 import { post } from '../../api';
 import { Sheet } from '../../components/Sheet';
 import { Button, cx, Field, Input, Segmented, Select, Spinner, Textarea } from '../../components/ui';
@@ -47,7 +48,15 @@ const GRID = 7;
  * account are the defaults; date, account and notes sit behind "More details". The grid shows this
  * device's recently used categories first, then the household's in their usual order.
  */
-export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+/** Opened from a card bill (D-R36): the purchase goes on that card account, in the bill's month. */
+export interface AddPreset {
+  accountId: string;
+  date: string;
+  amountMinor?: number;
+  description?: string;
+}
+
+export function AddTxSheet({ open, onOpenChange, preset }: { open: boolean; onOpenChange: (v: boolean) => void; preset?: AddPreset }) {
   const { t, i18n } = useTranslation();
   const fmt = useFormatDate();
   const pf = useParamFormatter();
@@ -79,7 +88,14 @@ export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange
     setWasOpen(open);
     if (open) {
       setOpens((n) => n + 1);
-      setAccountId(read(LS_ACCOUNT) ?? '');
+      setAccountId(preset?.accountId ?? read(LS_ACCOUNT) ?? '');
+      if (preset) {
+        setDirection('out');
+        setDate(preset.date);
+        setAmount(preset.amountMinor ? minorToInput(preset.amountMinor) : '');
+        setDescription(preset.description ?? '');
+        setDetails(true);
+      }
     }
   }
   const minor = parseMoneyInput(amount);
@@ -115,7 +131,8 @@ export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange
       invalidate: [...LEDGER_DEPENDENT],
       successKey: 'ledger.saved',
       onSuccess: () => {
-        write(LS_ACCOUNT, acc);
+        // a purchase added for a card bill doesn't change this device's usual account
+        if (!preset) write(LS_ACCOUNT, acc);
         if (categoryId) write(LS_RECENT, JSON.stringify([categoryId, ...recentIds().filter((x) => x !== categoryId)].slice(0, 12)));
         setAmount('');
         setDescription('');
@@ -149,6 +166,19 @@ export function AddTxSheet({ open, onOpenChange }: { open: boolean; onOpenChange
         <p className="text-sm text-muted">{t('ledger.noAccounts')}</p>
       ) : (
         <div className="flex flex-col gap-4">
+          {/* a whole statement instead of one purchase: straight to the import page, which finds the account from the file
+              (not when opened for a card bill: that bill offers its own import, and it may be on the import page already) */}
+          {!preset && (
+            <Link
+              to="/import"
+              onClick={() => onOpenChange(false)}
+              className="inline-flex min-h-11 items-center justify-center gap-2 self-center rounded-xl border border-border px-3 text-sm font-medium text-accent"
+              data-testid="add-tx-import"
+            >
+              <FileSpreadsheet className="size-4" aria-hidden />
+              {t('quick.importFile')}
+            </Link>
+          )}
           <div className="flex justify-center">
             <Segmented<'out' | 'in'>
               label={t('ledger.direction')}
