@@ -161,7 +161,7 @@ describe('possibleDoubles (D-R36)', () => {
   });
 });
 
-describe('cardPdfAccountResult (D-R36)', () => {
+describe('cardPdfAccountResult (D-R37)', () => {
   const row = (n: number, date: string, amountMinor: number, description: string) => ({ row: n, date, valueDate: null, amountMinor, description, reference: null, operationType: null, balanceMinor: null, occ: 1 });
   it("moves rows dated before the statement's month into it, keeping the purchase date in the reference", () => {
     const r = cardPdfAccountResult({ rows: [row(1, '2026-11-03', -10000, 'A'), row(2, '2026-11-20', -5000, 'B'), row(3, '2026-08-31', -3000, 'Installments')], errors: [], warnings: [], parserId: 'isracard' });
@@ -176,7 +176,7 @@ describe('cardPdfAccountResult (D-R36)', () => {
   });
 });
 
-describe('Premium Express (D-R36)', () => {
+describe('Premium Express (D-R37)', () => {
   it("is Isracard's American Express: a card charge of the amex group", () => {
     expect(issuerOf(norm('פרימיום אקספרס'))).toBe('amex');
     expect(isCardLump(norm('פרימיום אקספרס'), -258989, CARD_ISSUER_PATTERNS)).toBe(true);

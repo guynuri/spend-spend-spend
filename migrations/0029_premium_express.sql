@@ -1,4 +1,4 @@
--- Premium Express (Isracard's American Express company) is now a known card issuer (D-R36). Bank charges already
+-- Premium Express (Isracard's American Express company) is now a known card issuer (D-R37). Bank charges already
 -- stored under that name become card charges, unless the user categorized, split or unlinked them; the next card
 -- refresh links them to a card account.
 UPDATE transactions SET kind = 'card_lump'
