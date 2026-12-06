@@ -948,6 +948,7 @@
     "title": "One-time planned items",
     "add": "Add one-time item",
     "name": "What",
+    "namePlaceholder": "What is it?",
     "amount": "Amount",
     "date": "Date",
     "payFrom": "Paid from",

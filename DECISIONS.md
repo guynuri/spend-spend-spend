@@ -609,3 +609,6 @@ Format: date · milestone · what · why · alternatives rejected.
 - **PDF card statements** (Isracard / Amex layout) are accepted on the import page, as in the card-split sheet.
   Installment rows dated in earlier months move to the statement's month (the purchase date stays in the
   reference), so each month's installment is its own row and is not deduped as the previous one.
+- **One way to add:** the planned one-off item sheet (Forecast, Upcoming) uses the quick-add layout too (amount
+  first, the category grid), from shared parts in `ledger/QuickParts.tsx`. Its date and account stay in view,
+  since a planned item is about when.
