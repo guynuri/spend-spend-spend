@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { guessKind, investedByGoal, investedSeries, percentTaken, splitHoldings, valueOn, valuesAt, type AllocationIn } from '../../src/shared/domain/holdings';
-import { goalView, type GoalIn } from '../../src/shared/domain/goals';
+import { goalView, netOfTax, type GoalIn } from '../../src/shared/domain/goals';
+import { goalTaxes, holdingTax, type TaxHolding } from '../../src/shared/domain/tax';
 import { currencyOf, parseHoldings } from '../../src/shared/import/holdings';
 import { major } from '../../src/server/lib/prices';
 
@@ -155,5 +156,57 @@ describe('review fixes (PR #37)', () => {
       const v = goalView(g, [], T, valueOn(ser, T), ser);
       expect(v.milestones).toEqual([{ pct: 25, date: '2026-02-01' }, { pct: 50, date: '2026-03-10' }]);
     }
+  });
+});
+
+describe('tax on gains, per goal (D-R39)', () => {
+  const H = (id: string, kind: TaxHolding['kind'], valueMinor: number, costMinor: number | null): TaxHolding => ({ id, kind, valueMinor, costMinor });
+
+  it('25 % of the gain; no tax on a loss or on cash; unknown when the cost is missing', () => {
+    expect(holdingTax(H('a', 'etf', 80_000_00, 60_000_00))).toEqual({ taxMinor: 5_000_00, known: true });
+    expect(holdingTax(H('b', 'money_market', 36_465_00, 35_900_00))).toEqual({ taxMinor: 141_25, known: true });
+    expect(holdingTax(H('c', 'stock', 9_000_00, 10_000_00))).toEqual({ taxMinor: 0, known: true });
+    expect(holdingTax(H('d', 'cash', 5_000_00, null))).toEqual({ taxMinor: 0, known: true });
+    expect(holdingTax(H('e', 'fund', 5_000_00, null))).toEqual({ taxMinor: 0, known: false });
+  });
+
+  it('a goal carries its share of each holding it draws on', () => {
+    const held = new Map([
+      ['nas', H('nas', 'etf', 80_000_00, 60_000_00)], // tax 5,000
+      ['mm', H('mm', 'money_market', 40_000_00, 38_000_00)], // tax 500
+      ['x', H('x', 'stock', 10_000_00, null)],
+    ]);
+    const al = [
+      { goal_id: 'car', holding_id: 'nas', percent_bp: 3000, amount_minor: null },
+      { goal_id: 'trip', holding_id: 'nas', percent_bp: 2000, amount_minor: null },
+      { goal_id: 'trip', holding_id: 'mm', percent_bp: null, amount_minor: 10_000_00 },
+      { goal_id: 'car', holding_id: 'x', percent_bp: 5000, amount_minor: null },
+    ];
+    const { parts } = splitHoldings(new Map([...held].map(([k, h]) => [k, h.valueMinor])), al, new Map());
+    const t = goalTaxes(parts, held);
+    expect(t.get('car')).toEqual({ taxMinor: 1_500_00, noCostMinor: 5_000_00 });
+    expect(t.get('trip')).toEqual({ taxMinor: 1_000_00 + 125_00, noCostMinor: 0 });
+  });
+
+  it('after tax: saved, remaining, monthly need and status count the investments net of tax', () => {
+    const g = goalView(
+      { id: 'trip', name: 'Trip', target_minor: 80_000_00, start_minor: 0, start_date: '2026-01-01', target_date: '2027-01-01', priority: 1, status: 'active' },
+      [],
+      '2026-12-01',
+      80_000_00,
+      [],
+      { taxMinor: 2_000_00, noCostMinor: 0 },
+    );
+    expect(g.status).toBe('completed');
+    const n = netOfTax(g, '2026-12-01');
+    expect(n.savedMinor).toBe(78_000_00);
+    expect(n.investedMinor).toBe(78_000_00);
+    expect(n.remainingMinor).toBe(2_000_00);
+    expect(n.requiredMonthlyMinor).toBe(1_000_00); // 2 months left
+    expect(n.status).toBe('on_track');
+    expect(n.progress).toBeCloseTo(0.975);
+    // no investments: nothing changes
+    const plain = goalView({ id: 'p', name: 'P', target_minor: 100, start_minor: 50, start_date: '2026-01-01', target_date: null, priority: 1, status: 'active' }, [], '2026-12-01');
+    expect(netOfTax(plain, '2026-12-01')).toBe(plain);
   });
 });

@@ -59,6 +59,22 @@ test('investments: holdings file → split Nasdaq between goals → a goal funde
   await fund.getByTestId('alloc-save').click();
   await expect(fund).toBeHidden();
   await expect(car.getByTestId('goal-invested')).toContainText('28,982');
+
+  // after tax: 25 % of each holding's gain, in the goal's share (Nasdaq 30 % → ₪1,405.53, fund ₪5,000 → ₪19.37)
+  await page.getByTestId('goals-tax-mode').getByRole('radio', { name: 'After tax' }).click();
+  await expect(car.getByTestId('goal-tax')).toContainText('1,425');
+  await expect(car.getByTestId('goal-invested')).toContainText('27,557');
+  await page.getByTestId('explain-goals-open').click();
+  await expect(page.getByTestId('explain-tax')).toContainText('25%');
+  await page.getByTestId('explain-goals').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('explain-goals')).toBeHidden();
+  await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 });
+  await car.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'e2e/screenshots/invest-goals-after-tax.png', fullPage: true });
+  await page.reload();
+  await expect(car.getByTestId('goal-tax')).toBeVisible(); // remembered on this device
+  await page.getByTestId('goals-tax-mode').getByRole('radio', { name: 'Before tax' }).click();
+  await expect(car.getByTestId('goal-tax')).toBeHidden();
   await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 });
   await car.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'e2e/screenshots/invest-goals.png', fullPage: true });

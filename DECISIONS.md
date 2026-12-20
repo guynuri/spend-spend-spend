@@ -643,3 +643,20 @@ Format: date · milestone · what · why · alternatives rejected.
 - UI: Investments page (Accounts section tab), holding sheet (split / details), "Fund from investments"
   on each goal with a two-part progress bar (cash / investments), Home widget `investments` (in the
   default layout; users with a saved layout add it from "Customize Home").
+
+## D-R39 · 2026-12-20 · Goals before / after tax on investment gains
+- Goals page toggle **Before tax / After tax** (shown once a goal has investments; remembered on the
+  device). After tax, a goal's investments count net of the capital-gains tax due if sold now, so the
+  saved amount, progress, what is left, the monthly need and the status answer "how much will I have
+  in hand". Milestones and pace are unchanged.
+- Rules in one file, `shared/domain/tax.ts` (Israel, individuals, 2026): 25 % of the gain for shares,
+  ETFs, mutual funds, money-market funds and bonds; cash 0; a loss is no tax (no offsetting assumed).
+  The law taxes the **real** gain; the app has no price index per purchase date, so it taxes the whole
+  nominal gain — a slightly high estimate, so the after-tax figure errs on the safe side (most visible in
+  a money-market fund, where much of the gain is inflation). Surtax, a substantial shareholder's 30 % and
+  pension savings are out of scope.
+- Gain = value − cost of the holding (cost from the broker's file or entered by hand). Each goal part
+  carries its share of the holding's tax (part value ÷ holding value). Parts of holdings without a cost
+  are not taxed and are shown as "no purchase cost" on the goal.
+- Server: `GoalView.taxMinor` / `noCostMinor` (from current holdings in the health bundle); the client
+  applies `netOfTax(view, today)`.
