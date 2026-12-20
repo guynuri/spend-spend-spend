@@ -1888,7 +1888,9 @@
       "explainTitle": "Tax on investment gains",
       "explain": "When you sell, Israel taxes the gain at 25 %: shares, ETFs, mutual funds, money-market funds (קרן כספית) and bonds alike. Gain = value now − what you paid. The law taxes only the gain above inflation; the app does not know the price index on each purchase date, so it counts the whole gain. The after-tax amount is therefore a little low — on the safe side. In a money-market fund most of the gain is often inflation, so its real tax is usually lower. A holding at a loss counts as no tax. Each goal carries its share of a holding's tax (30 % of a fund carries 30 % of its tax). Not included: the surtax on very high incomes, and pension savings such as קרן השתלמות.",
       "rate": "Tax rate on the gain",
-      "total": "Estimated tax, all goals"
+      "total": "Estimated tax, all goals",
+      "short": "Done before tax · {{amount}} short after tax",
+      "covered": "Covered after tax too"
     }
   }
 }

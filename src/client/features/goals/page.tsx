@@ -140,6 +140,12 @@ function FundedBar({ g }: { g: GoalView }) {
 export function GoalCard({ g, afterTax, onEdit, onContribute, onFund }: { g: GoalView; afterTax?: boolean; onEdit?: () => void; onContribute?: () => void; onFund?: () => void }) {
   const { t } = useTranslation();
   const pf = useParamFormatter();
+  // the same in both views: a goal reached only before tax is marked, so "done" never hides the tax (D-R39)
+  const gross = afterTax ? g.savedMinor + g.taxMinor : g.savedMinor;
+  const net = gross - g.taxMinor;
+  const shortAfterTax = g.taxMinor > 0 && gross >= g.targetMinor && net < g.targetMinor ? g.targetMinor - net : 0;
+  const coveredAfterTax = g.taxMinor > 0 && net >= g.targetMinor;
+  const open = g.status !== 'completed' || shortAfterTax > 0;
   return (
     <Card data-testid="goal-card" data-tour="goal-card" data-status={g.status}>
       <div className="flex items-start justify-between gap-2">
@@ -180,6 +186,11 @@ export function GoalCard({ g, afterTax, onEdit, onContribute, onFund }: { g: Goa
             {t(afterTax && g.taxMinor > 0 ? 'invest.tax.afterInvested' : 'invest.goal.invested')} <Money minor={g.investedMinor} decimals={0} />
           </span>
         </p>
+      )}
+      {(shortAfterTax > 0 || coveredAfterTax) && (
+        <div className="mt-2" data-testid="goal-tax-marker" data-short={shortAfterTax > 0 ? 'true' : 'false'}>
+          <Badge tone={shortAfterTax > 0 ? 'warn' : 'good'}>{shortAfterTax > 0 ? t('invest.tax.short', pf({ amountMinor: shortAfterTax })) : t('invest.tax.covered')}</Badge>
+        </div>
       )}
       {afterTax && g.taxMinor > 0 && (
         <p className="mt-1 text-xs text-muted" data-testid="goal-tax">
@@ -225,7 +236,7 @@ export function GoalCard({ g, afterTax, onEdit, onContribute, onFund }: { g: Goa
       )}
       {(onContribute || onFund) && (
         <div className="mt-2 flex flex-wrap gap-2">
-          {onContribute && g.status !== 'completed' && (
+          {onContribute && open && (
             <Button size="sm" variant="secondary" onClick={onContribute} data-testid="goal-contribute">
               <Plus className="size-4" aria-hidden />
               {t('goals.contribute')}

@@ -660,3 +660,5 @@ Format: date · milestone · what · why · alternatives rejected.
   are not taxed and are shown as "no purchase cost" on the goal.
 - Server: `GoalView.taxMinor` / `noCostMinor` (from current holdings in the health bundle); the client
   applies `netOfTax(view, today)`.
+- A goal reached before tax but not after shows "Done before tax · ₪X short after tax" in both views,
+  and keeps "Add contribution"; one with investments reached after tax shows "Covered after tax too".

@@ -60,10 +60,23 @@ test('investments: holdings file → split Nasdaq between goals → a goal funde
   await expect(fund).toBeHidden();
   await expect(car.getByTestId('goal-invested')).toContainText('28,982');
 
+  // reached before tax, not after: S&P (₪11,787.60, cost ₪9,400 → tax ₪596.90) funds a ₪11,500 goal
+  const laptop = (await api(page, 'POST', '/api/goals', { name: 'Laptop', targetMinor: 11_500_00 })) as { id: string };
+  const holdings = (await api(page, 'GET', '/api/holdings')) as { holdings: { id: string; name: string }[] };
+  const spx = holdings.holdings.find((h) => h.name.includes('S&P'))!;
+  await api(page, 'PUT', `/api/holdings/${spx.id}/allocations`, { parts: [{ goalId: laptop.id, percentBp: 10000 }] });
+  await page.reload();
+  const lap = page.getByTestId('goal-card').filter({ hasText: 'Laptop' });
+  await expect(lap).toHaveAttribute('data-status', 'completed');
+  await expect(lap.getByTestId('goal-tax-marker')).toContainText(/Done before tax.*309.*short after tax/);
+  await expect(lap.getByTestId('goal-contribute')).toBeVisible();
+
   // after tax: 25 % of each holding's gain, in the goal's share (Nasdaq 30 % → ₪1,405.53, fund ₪5,000 → ₪19.37)
   await page.getByTestId('goals-tax-mode').getByRole('radio', { name: 'After tax' }).click();
   await expect(car.getByTestId('goal-tax')).toContainText('1,425');
   await expect(car.getByTestId('goal-invested')).toContainText('27,557');
+  await expect(lap).toHaveAttribute('data-status', 'no_deadline'); // not done after tax
+  await expect(lap.getByTestId('goal-tax-marker')).toHaveAttribute('data-short', 'true');
   await page.getByTestId('explain-goals-open').click();
   await expect(page.getByTestId('explain-tax')).toContainText('25%');
   await page.getByTestId('explain-goals').getByRole('button', { name: 'Close' }).click();
