@@ -48,18 +48,31 @@ test('card charge override changes the forecast; explain rows add up to the figu
   await page.getByTestId('recurring-save').click();
   await expect(page.getByTestId('recurring-row').filter({ hasText: 'Isracard E2E' })).toBeVisible();
 
-  await page.goto('/forecast');
-  const before = await eom(page);
+  // Which occurrence comes next depends on today's date and on payments the earlier tests added
+  // (one can already settle this month's charge), so compare the balance right after the edited
+  // charge, not the month-end figure, which that charge may fall after.
+  const next = () =>
+    page.evaluate(() =>
+      fetch('/api/upcoming')
+        .then((r) => r.json())
+        .then((u: { items: { label: string; amountMinor: number; balanceAfter: number; overridden?: boolean }[] }) => u.items.find((i) => i.label === 'Isracard E2E')!),
+    );
+  const before = await next();
   await page.goto('/upcoming');
   const card = page.getByTestId('upcoming-item').filter({ hasText: 'Isracard E2E' }).first();
   await card.click();
-  await page.getByTestId('occurrence-amount').fill('1000');
+  // in agorot, so a charge with agorot compares exactly
+  const newMinor = Math.abs(before.amountMinor) + 123400;
+  await page.getByTestId('occurrence-amount').fill((newMinor / 100).toFixed(2));
   await page.getByTestId('occurrence-save').click();
   await expect(page.getByTestId('occurrence-sheet')).toBeHidden();
   await expect(page.getByTestId('upcoming-item').filter({ hasText: 'Isracard E2E' }).first()).toContainText(/Your amount/);
+  const edited = await next();
+  expect(edited.overridden).toBe(true);
+  expect(edited.amountMinor).toBe(-newMinor);
+  expect(edited.balanceAfter).toBe(before.balanceAfter - 123400);
   await page.goto('/forecast');
   const after = await eom(page);
-  expect(after).not.toBe(before);
 
   await page.getByTestId('explain-forecast-open').click();
   const sheet = page.getByTestId('explain-forecast');

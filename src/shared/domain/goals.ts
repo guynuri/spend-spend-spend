@@ -26,6 +26,14 @@ export interface GoalView {
   savedMinor: number;
   /** The investments' part of savedMinor, at their latest value (D-R38). */
   investedMinor: number;
+  /** Estimated tax on investedMinor's gains if sold now (D-R39). */
+  taxMinor: number;
+  /** Part of investedMinor whose cost is unknown, so its tax is not in taxMinor. */
+  noCostMinor: number;
+  /** Inflation taken off the gains before the tax (D-R40). */
+  inflationMinor: number;
+  /** Part of investedMinor in shekel holdings with a purchase of unknown date (no inflation taken off). */
+  noDateMinor: number;
   progress: number;
   remainingMinor: number;
   requiredMonthlyMinor: number | null;
@@ -42,6 +50,35 @@ export interface GoalView {
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
+function statusOf(saved: number, target: number, targetDate: DateStr | null, expected: number | null, T: DateStr): GoalStatus {
+  if (saved >= target) return 'completed';
+  if (!targetDate) return 'no_deadline';
+  if (targetDate < T) return 'behind';
+  return saved >= expected! - 0.05 * target ? 'on_track' : 'behind';
+}
+
+/**
+ * The goal as it would stand after paying the tax on its investments' gains (D-R39): what is saved, what is
+ * left and what is needed each month count the investments net of tax. Milestones and pace are unchanged.
+ */
+export function netOfTax(v: GoalView, T: DateStr): GoalView {
+  if (v.taxMinor <= 0) return v;
+  const saved = v.savedMinor - v.taxMinor;
+  const remaining = Math.max(0, v.targetMinor - saved);
+  const required = v.targetDate ? Math.ceil(remaining / Math.max(1, Math.ceil(daysBetween(T, v.targetDate) / 30.4375))) : null;
+  const status = v.archived ? v.status : statusOf(saved, v.targetMinor, v.targetDate, v.expectedByNowMinor, T);
+  return {
+    ...v,
+    savedMinor: saved,
+    investedMinor: v.investedMinor - v.taxMinor,
+    progress: v.targetMinor > 0 ? clamp(saved / v.targetMinor, 0, 1) : 1,
+    remainingMinor: remaining,
+    requiredMonthlyMinor: required,
+    status,
+    projectedFinish: status === 'completed' ? null : v.paceMinor > 0 ? addDays(T, Math.ceil((remaining / v.paceMinor) * 30.4375)) : null,
+  };
+}
+
 /** What the goal's investments were worth from `date` on (a step series, oldest first). */
 export interface InvestedPoint {
   date: DateStr;
@@ -56,7 +93,7 @@ export interface InvestedPoint {
  * saved, progress and status; the pace counts only money added (contributions), since market moves are
  * not something to plan on.
  */
-export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, investedMinor = 0, investedSeries: InvestedPoint[] = []): GoalView {
+export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, investedMinor = 0, investedSeries: InvestedPoint[] = [], tax: { taxMinor: number; noCostMinor: number; inflationMinor?: number; noDateMinor?: number } = { taxMinor: 0, noCostMinor: 0 }): GoalView {
   const mine = contribs.filter((c) => c.goal_id === g.id && c.date <= T).sort((a, b) => (a.date < b.date ? -1 : 1));
   const invested = Math.max(0, Math.round(investedMinor));
   const saved = g.start_minor + mine.reduce((s, c) => s + c.amount_minor, 0) + invested;
@@ -69,11 +106,7 @@ export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, inve
     required = Math.ceil(remaining / monthsLeft);
     expected = g.target_date <= g.start_date ? g.target_minor : Math.round(g.target_minor * clamp(daysBetween(g.start_date, T) / daysBetween(g.start_date, g.target_date), 0, 1));
   }
-  let status: GoalStatus;
-  if (saved >= g.target_minor) status = 'completed';
-  else if (!g.target_date) status = 'no_deadline';
-  else if (g.target_date < T) status = 'behind';
-  else status = saved >= expected! - 0.05 * g.target_minor ? 'on_track' : 'behind';
+  const status = statusOf(saved, g.target_minor, g.target_date, expected, T);
   // pace: mean monthly contributions over the last 3 full months
   const cur = monthOf(T);
   const full = [1, 2, 3].map((k) => addMonths(cur, -k));
@@ -101,6 +134,10 @@ export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, inve
     targetMinor: g.target_minor,
     savedMinor: saved,
     investedMinor: invested,
+    taxMinor: Math.min(invested, Math.max(0, Math.round(tax.taxMinor))),
+    noCostMinor: Math.max(0, Math.round(tax.noCostMinor)),
+    inflationMinor: Math.max(0, Math.round(tax.inflationMinor ?? 0)),
+    noDateMinor: Math.max(0, Math.round(tax.noDateMinor ?? 0)),
     progress,
     remainingMinor: remaining,
     requiredMonthlyMinor: required,

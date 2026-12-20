@@ -17,6 +17,7 @@ import { BankBadge } from '../../components/BankBadge';
 import { useToast } from '../../components/Toast';
 import { useApiMutation } from '../../lib/mutate';
 import { useCanWrite } from '../../lib/session';
+import { useParamFormatter } from '../../lib/format';
 import { formatPercent, minorToInput, parseMoneyInput, type Locale } from '../../../shared/money';
 import { HOLDING_KINDS, type HoldingKind } from '../../../shared/domain/holdings';
 import type { HoldingView, HoldingsResponse } from '../../../shared/schemas/holdings';
@@ -114,12 +115,13 @@ function HoldingForm({ h, accountId, onDone }: { h: HoldingView | null; accountI
   const [cost, setCost] = useState(h?.costMinor !== null && h?.costMinor !== undefined ? minorToInput(h.costMinor) : '');
   const [symbol, setSymbol] = useState(h?.marketSymbol ?? '');
   const [secId, setSecId] = useState('');
+  const [boughtOn, setBoughtOn] = useState('');
   const vm = parseMoneyInput(value);
   const cm = cost.trim() ? parseMoneyInput(cost) : null;
   const q = qty.trim() ? Number(qty.replace(/,/g, '')) : 0;
   const ok = name.trim() && vm !== null && vm >= 0 && (cost.trim() === '' || (cm !== null && cm >= 0)) && Number.isFinite(q) && q >= 0 && (!symbol.trim() || /^[A-Za-z0-9^][A-Za-z0-9.\-=^]*$/.test(symbol.trim()));
   const body = { name: name.trim(), kind, quantity: q, ...(h && vm === h.valueMinor ? {} : { valueMinor: vm }), costMinor: cm, marketSymbol: symbol.trim() || null };
-  const save = useApiMutation(() => (h ? patch(`/api/holdings/${h.id}`, body) : post('/api/holdings', { ...body, accountId, valueMinor: vm, ...(secId.trim() ? { securityId: secId.trim() } : {}) })), { invalidate: HOLDINGS_DEPENDENT, onSuccess: onDone, successKey: 'ledger.saved' });
+  const save = useApiMutation(() => (h ? patch(`/api/holdings/${h.id}`, body) : post('/api/holdings', { ...body, accountId, valueMinor: vm, ...(secId.trim() ? { securityId: secId.trim() } : {}), ...(boughtOn && cm ? { boughtOn } : {}) })), { invalidate: HOLDINGS_DEPENDENT, onSuccess: onDone, successKey: 'ledger.saved' });
   const remove = useApiMutation(() => del(`/api/holdings/${h!.id}`), { invalidate: HOLDINGS_DEPENDENT, onSuccess: onDone });
   return (
     <div className="flex flex-col gap-3">
@@ -155,6 +157,11 @@ function HoldingForm({ h, accountId, onDone }: { h: HoldingView | null; accountI
         </Field>
       </div>
       <p className="text-xs text-muted">{t('invest.form.symbolHint')}</p>
+      {!h && cm !== null && cm > 0 && (
+        <Field label={t('invest.form.boughtOn')} htmlFor="h-bought" hint={t('invest.form.boughtOnHint')}>
+          <Input id="h-bought" type="date" dir="ltr" value={boughtOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setBoughtOn(e.target.value)} data-testid="holding-bought" />
+        </Field>
+      )}
       <div className="flex justify-between gap-2">
         {h ? (
           <Button variant="ghost" className="text-bad" busy={remove.isPending} onClick={() => window.confirm(t('invest.form.deleteConfirm')) && remove.mutate(undefined)}>
@@ -168,6 +175,76 @@ function HoldingForm({ h, accountId, onDone }: { h: HoldingView | null; accountI
         </Button>
       </div>
     </div>
+  );
+}
+
+/**
+ * The holding's purchases and the tax if it were sold today (D-R40). Each purchase's date can be set: the
+ * inflation since then is not taxed.
+ */
+function Purchases({ h, canWrite }: { h: HoldingView; canWrite: boolean }) {
+  const { t } = useTranslation();
+  const pf = useParamFormatter();
+  const setDate = useApiMutation((v: { lotId: string; date: string | null }) => patch(`/api/holdings/${h.id}/lots/${v.lotId}`, { date: v.date }), { invalidate: HOLDINGS_DEPENDENT, successKey: 'ledger.saved' });
+  const today = new Date().toISOString().slice(0, 10);
+  const tax = h.tax;
+  return (
+    <section className="flex flex-col gap-2 rounded-xl border border-border p-3" data-testid="holding-purchases">
+      <h3 className="text-sm font-semibold">{t('invest.lots.title')}</h3>
+      {tax ? (
+        <div className="text-sm" data-testid="holding-tax">
+          <p className="font-medium">{t('invest.lots.taxNow', pf({ amountMinor: tax.taxMinor }))}</p>
+          {tax.inflationMinor > 0 && <p className="text-xs text-muted">{t('invest.lots.inflation', pf({ amountMinor: tax.inflationMinor }))}</p>}
+          {!tax.shekel && <p className="text-xs text-muted">{t('invest.lots.foreign')}</p>}
+          {tax.shekel && tax.undatedMinor > 0 && tax.taxMinor > 0 && <p className="text-xs text-warn">{t('invest.lots.undated', pf({ amountMinor: tax.undatedMinor }))}</p>}
+          {tax.shekel && tax.noIndexMinor > 0 && tax.taxMinor > 0 && (
+            <p className="text-xs text-muted" data-testid="holding-noindex">
+              {t('invest.lots.noIndex')}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="text-xs text-muted">{t('invest.lots.noCost')}</p>
+      )}
+      {h.lots.length === 0 ? (
+        tax && <p className="text-xs text-muted">{t('invest.lots.none')}</p>
+      ) : (
+        <>
+          {canWrite && tax?.shekel && <p className="text-xs text-muted">{t('invest.lots.hint')}</p>}
+          <ul className="divide-y divide-border">
+            {h.lots.map((l) => (
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-testid="holding-lot">
+                <div className="min-w-0">
+                  <Money minor={l.costMinor} decimals={0} className="font-medium" />
+                  {l.quantity !== null && l.quantity > 0 && <span className="text-xs text-muted"> · {t('invest.units', { count: l.quantity, qty: (Math.round(l.quantity * 100) / 100).toLocaleString() })}</span>}
+                </div>
+                {canWrite ? (
+                  <label className="flex items-center gap-2 text-xs text-muted">
+                    {l.date ? t('invest.lots.boughtOn') : <span className="text-warn">{t('invest.lots.unknown')}</span>}
+                    <Input
+                      type="date"
+                      dir="ltr"
+                      className={cx('w-auto', !l.date && 'border-warn')}
+                      max={today}
+                      defaultValue={l.date ?? ''}
+                      onBlur={(e) => {
+                        const v = e.target.value || null;
+                        if (v !== l.date && (!v || v <= today)) setDate.mutate({ lotId: l.id, date: v });
+                      }}
+                      data-testid="holding-lot-date"
+                    />
+                  </label>
+                ) : l.date ? (
+                  <DateText date={l.date} />
+                ) : (
+                  <span className="text-xs text-warn">{t('invest.lots.unknown')}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -196,9 +273,15 @@ function HoldingSheetBody({ h, goals, canWrite, onDone }: { h: HoldingView; goal
         </div>
       )}
       {!canWrite ? (
-        <PartsLine h={h} goals={goals} />
+        <>
+          <PartsLine h={h} goals={goals} />
+          <Purchases h={h} canWrite={false} />
+        </>
       ) : tab === 'details' ? (
-        <HoldingForm h={h} accountId={h.accountId} onDone={onDone} />
+        <>
+          <Purchases h={h} canWrite={canWrite} />
+          <HoldingForm h={h} accountId={h.accountId} onDone={onDone} />
+        </>
       ) : goals.length === 0 ? (
         <EmptyState title={t('invest.noGoals')} action={<Link to="/goals" className="text-sm font-medium text-accent">{t('goals.add')}</Link>} />
       ) : (

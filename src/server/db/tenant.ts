@@ -3,6 +3,7 @@ import { newId, nowIso } from '../lib/crypto';
 import { isTenantTable } from './tables';
 import { householdMembers } from './members';
 import { pushSubs } from './push';
+import { readCpi, refreshCpi } from './cpi';
 
 type Param = string | number | null | ArrayBuffer;
 const SCOPED = /household_id\s*=\s*\?1\b/;
@@ -56,6 +57,10 @@ export function tenantDb(db: D1Database, householdId: string) {
     },
     /** Global AI calls today across all households — a counter only, used for the global daily cap (AC13.3). */
     aiCallsToday: async (day: string) => (await db.prepare('SELECT COALESCE(SUM(calls), 0) AS n FROM ai_usage WHERE day = ?1').bind(day).first<{ n: number }>())?.n ?? 0,
+    /** The price index (global public data, D-R40). */
+    cpi: () => readCpi(db),
+    /** Loads the price index if it is missing or a day old. */
+    refreshCpi: (env: { CPI_PROVIDER?: string }) => refreshCpi(db, env),
     /** Membership/invite operations for THIS household only. */
     members: householdMembers(db, householdId),
     /** Push subscriptions of one user (per device, not per household); routes pass the session user. */

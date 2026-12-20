@@ -125,6 +125,7 @@ export const ROUTES: Record<string, Cls> = {
   'POST /api/holdings/import': 'tenant',
   'POST /api/holdings/refresh': 'tenant',
   'PUT /api/holdings/:id/allocations': 'tenant',
+  'PATCH /api/holdings/:id/lots/:lotId': 'tenant',
   'GET /api/health-score': 'tenant',
   'GET /api/dashboard': 'tenant',
   'GET /api/dashboard/week': 'tenant',

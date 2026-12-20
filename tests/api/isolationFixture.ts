@@ -73,7 +73,8 @@ async function side(label: 'A' | 'B'): Promise<Side> {
   await post('/api/reminders/devices', { endpoint: `https://fcm.googleapis.com/fcm/send/${label}-${ownerId}`, keys: { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) } });
   ids.device = (await DB.prepare('SELECT id FROM push_subscriptions WHERE user_id = ?1').bind(ownerId).first<{ id: string }>())!.id;
   ids.invest = (await post('/api/accounts', { name: `Broker${tag}`, type: 'investment' })).id as string;
-  ids.holding = (await post('/api/holdings', { accountId: ids.invest, name: `Nasdaq${tag}`.slice(0, 80), securityId: `${label}5124482`, valueMinor: 100000 })).id as string;
+  ids.holding = (await post('/api/holdings', { accountId: ids.invest, name: `Nasdaq${tag}`.slice(0, 80), securityId: `${label}5124482`, valueMinor: 100000, costMinor: 90000 })).id as string;
+  ids.lot = (await DB.prepare('SELECT id FROM holding_lots WHERE holding_id = ?1').bind(ids.holding).first<{ id: string }>())!.id;
   await json('PUT', `/api/holdings/${ids.holding}/allocations`, { cookie, body: { parts: [{ goalId: ids.goal, percentBp: 3000 }] } });
   ids.captureKey = (await post('/api/capture-keys', { label: `phone${tag}`.slice(0, 60) })).id as string;
   return { householdId, ownerId, memberId, ownerCookie: cookie, inviteId: inv.id, ids };
@@ -96,7 +97,7 @@ export async function buildIsolationFixture(): Promise<IsoFixture> {
     if (pattern.startsWith('/api/reviews/')) return '2001-01';
     if (pattern.startsWith('/api/reminders/devices/')) return s.ids.device!;
     if (pattern.startsWith('/api/reminders/')) return s.ids.reminder!;
-    if (pattern.startsWith('/api/holdings/')) return s.ids.holding!;
+    if (pattern.startsWith('/api/holdings/')) return param === 'lotId' ? s.ids.lot! : s.ids.holding!;
     if (pattern.startsWith('/api/goals/')) return param === 'cid' ? s.ids.contribution! : s.ids.goal!;
     if (pattern.startsWith('/api/capture-keys/')) return s.ids.captureKey!;
     throw new Error(`no id mapping for ${pattern} :${param}`);
@@ -153,6 +154,8 @@ export async function buildIsolationFixture(): Promise<IsoFixture> {
         return { accountId: s.ids.invest, asOf: today, removeMissing: true, rows: [{ securityKey: 'K', name: 'k', kind: 'etf', quantity: 1, valueMinor: 1 }] };
       case 'PATCH /api/holdings/:id':
         return { valueMinor: 1 };
+      case 'PATCH /api/holdings/:id/lots/:lotId':
+        return { date: '2024-01-01' };
       case 'PUT /api/holdings/:id/allocations':
         return { parts: [{ goalId: s.ids.goal, percentBp: 100 }] };
       case 'PUT /api/goals/:id/allocations':

@@ -16,6 +16,8 @@ export interface AppEnv {
   SHORTCUT_CHECK?: string;
   /** Market prices for holdings (D-R38): 'yahoo' (default), 'mock' (tests, local e2e) or 'off'. */
   PRICE_PROVIDER?: string;
+  /** Price index for the tax on gains (D-R40): 'cbs' (default), 'mock' or 'off'. */
+  CPI_PROVIDER?: string;
   BOOTSTRAP_TOKEN?: string;
   AI_API_KEY?: string;
   RESEND_API_KEY?: string;

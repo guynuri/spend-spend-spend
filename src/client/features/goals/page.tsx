@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ChartCandlestick, Flag, Plus, Target } from 'lucide-react';
 import { del, get, patch, post } from '../../api';
-import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, ProgressBar, Spinner, type Tone } from '../../components/ui';
+import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, ProgressBar, Segmented, Spinner, type Tone } from '../../components/ui';
 import { Sheet } from '../../components/Sheet';
 import { Money } from '../../components/Money';
 import { DateText } from '../../components/DateText';
@@ -12,12 +12,36 @@ import { ExplainSheet } from '../../components/ExplainSheet';
 import { useApiMutation } from '../../lib/mutate';
 import { useParamFormatter } from '../../lib/format';
 import { useCanWrite, useMe } from '../../lib/session';
-import { minorToInput, parseMoneyInput } from '../../../shared/money';
-import type { GoalStatus, GoalView, GoalsSummary } from '../../../shared/domain/goals';
+import { formatPercent, minorToInput, parseMoneyInput, type Locale } from '../../../shared/money';
+import { GAIN_TAX_RATE } from '../../../shared/domain/tax';
+import { netOfTax, type GoalStatus, type GoalView, type GoalsSummary } from '../../../shared/domain/goals';
 import { GoalFunding } from '../investments/GoalFunding';
 import { HOLDINGS_DEPENDENT } from '../investments/shared';
 
 const KEYS = HOLDINGS_DEPENDENT;
+/** Goals counted before or after the tax on investment gains (D-R39); remembered on this device. */
+type TaxMode = 'before' | 'after';
+const TAX_KEY = 'mz.goals.tax';
+function useTaxMode(): [TaxMode, (m: TaxMode) => void] {
+  const [mode, setMode] = useState<TaxMode>(() => {
+    try {
+      return localStorage.getItem(TAX_KEY) === 'after' ? 'after' : 'before';
+    } catch {
+      return 'before';
+    }
+  });
+  return [
+    mode,
+    (m) => {
+      setMode(m);
+      try {
+        localStorage.setItem(TAX_KEY, m);
+      } catch {
+        /* private mode: not remembered */
+      }
+    },
+  ];
+}
 const TONE: Record<GoalStatus, Tone> = { completed: 'good', on_track: 'good', behind: 'warn', no_deadline: 'neutral' };
 interface Contribution {
   id: string;
@@ -113,9 +137,15 @@ function FundedBar({ g }: { g: GoalView }) {
   );
 }
 
-export function GoalCard({ g, onEdit, onContribute, onFund }: { g: GoalView; onEdit?: () => void; onContribute?: () => void; onFund?: () => void }) {
+export function GoalCard({ g, afterTax, onEdit, onContribute, onFund }: { g: GoalView; afterTax?: boolean; onEdit?: () => void; onContribute?: () => void; onFund?: () => void }) {
   const { t } = useTranslation();
   const pf = useParamFormatter();
+  // the same in both views: a goal reached only before tax is marked, so "done" never hides the tax (D-R39)
+  const gross = afterTax ? g.savedMinor + g.taxMinor : g.savedMinor;
+  const net = gross - g.taxMinor;
+  const shortAfterTax = g.taxMinor > 0 && gross >= g.targetMinor && net < g.targetMinor ? g.targetMinor - net : 0;
+  const coveredAfterTax = g.taxMinor > 0 && net >= g.targetMinor;
+  const open = g.status !== 'completed' || shortAfterTax > 0;
   return (
     <Card data-testid="goal-card" data-tour="goal-card" data-status={g.status}>
       <div className="flex items-start justify-between gap-2">
@@ -153,8 +183,33 @@ export function GoalCard({ g, onEdit, onContribute, onFund }: { g: GoalView; onE
           )}
           <span className="inline-flex items-center gap-1">
             <span className="inline-block size-2.5 rounded-full bg-good" aria-hidden />
-            {t('invest.goal.invested')} <Money minor={g.investedMinor} decimals={0} />
+            {t(afterTax && g.taxMinor > 0 ? 'invest.tax.afterInvested' : 'invest.goal.invested')} <Money minor={g.investedMinor} decimals={0} />
           </span>
+        </p>
+      )}
+      {(shortAfterTax > 0 || coveredAfterTax) && (
+        <div className="mt-2" data-testid="goal-tax-marker" data-short={shortAfterTax > 0 ? 'true' : 'false'}>
+          <Badge tone={shortAfterTax > 0 ? 'warn' : 'good'}>{shortAfterTax > 0 ? t('invest.tax.short', pf({ amountMinor: shortAfterTax })) : t('invest.tax.covered')}</Badge>
+        </div>
+      )}
+      {afterTax && g.taxMinor > 0 && (
+        <p className="mt-1 text-xs text-muted" data-testid="goal-tax">
+          {t('invest.tax.deducted', pf({ amountMinor: g.taxMinor }))}
+        </p>
+      )}
+      {afterTax && g.inflationMinor > 0 && (
+        <p className="mt-1 text-xs text-muted" data-testid="goal-inflation">
+          {t('invest.tax.inflationLine', pf({ amountMinor: g.inflationMinor }))}
+        </p>
+      )}
+      {afterTax && g.noDateMinor > 0 && (
+        <p className="mt-1 text-xs text-muted" data-testid="goal-tax-nodate">
+          {t('invest.tax.noDate', pf({ amountMinor: g.noDateMinor }))}
+        </p>
+      )}
+      {afterTax && g.noCostMinor > 0 && (
+        <p className="mt-1 text-xs text-warn" data-testid="goal-tax-nocost">
+          {t('invest.tax.noCost', pf({ amountMinor: g.noCostMinor }))}
         </p>
       )}
       {g.milestones.length > 0 && (
@@ -191,7 +246,7 @@ export function GoalCard({ g, onEdit, onContribute, onFund }: { g: GoalView; onE
       )}
       {(onContribute || onFund) && (
         <div className="mt-2 flex flex-wrap gap-2">
-          {onContribute && g.status !== 'completed' && (
+          {onContribute && open && (
             <Button size="sm" variant="secondary" onClick={onContribute} data-testid="goal-contribute">
               <Plus className="size-4" aria-hidden />
               {t('goals.contribute')}
@@ -210,17 +265,26 @@ export function GoalCard({ g, onEdit, onContribute, onFund }: { g: GoalView; onE
 }
 
 export function Component() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const pf = useParamFormatter();
   const canWrite = useCanWrite();
-  const q = useQuery({ queryKey: ['goals'], queryFn: () => get<{ goals: GoalView[]; summary: GoalsSummary; contributions: Contribution[] }>('/api/goals') });
+  const q = useQuery({ queryKey: ['goals'], queryFn: () => get<{ goals: GoalView[]; summary: GoalsSummary; contributions: Contribution[]; today: string }>('/api/goals') });
   const [editing, setEditing] = useState<GoalView | 'new' | null>(null);
   const [contrib, setContrib] = useState<GoalView | null>(null);
   const [fund, setFund] = useState<GoalView | null>(null);
+  const [taxMode, setTaxMode] = useTaxMode();
   if (q.isPending) return <Spinner />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  const { goals, summary } = q.data;
-  const visible = goals.filter((g) => !g.archived);
+  const { goals, summary, today } = q.data;
+  const all = goals.filter((g) => !g.archived);
+  const hasInvested = all.some((g) => g.investedMinor > 0);
+  const afterTax = hasInvested && taxMode === 'after';
+  const visible = afterTax ? all.map((g) => netOfTax(g, today)) : all;
+  const totalSaved = visible.reduce((s, g) => s + g.savedMinor, 0);
+  // the summary follows the view: after tax, a goal reached only before tax is still open (D-R39)
+  const open = visible.filter((g) => g.status !== 'completed');
+  const behind = open.filter((g) => g.status === 'behind').length;
+  const committedMinor = afterTax ? open.reduce((s, g) => s + (g.requiredMonthlyMinor ?? 0), 0) : summary.committedMonthlyMinor;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -241,18 +305,50 @@ export function Component() {
           <Card data-testid="goals-summary">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <Money minor={summary.totalSavedMinor} decimals={0} className="text-xl font-bold" /> / <Money minor={summary.totalTargetMinor} decimals={0} className="text-muted" />
-                <p className="text-xs text-muted">{t('goals.summary', { active: summary.activeCount, behind: summary.behindCount })}</p>
+                <Money minor={totalSaved} decimals={0} className="text-xl font-bold" /> / <Money minor={summary.totalTargetMinor} decimals={0} className="text-muted" />
+                <p className="text-xs text-muted">{t('goals.summary', { active: afterTax ? open.length : summary.activeCount, behind })}</p>
               </div>
-              <ExplainSheet title={t('goals.title')} formula={t('goals.explain')} rows={[{ label: t('goals.allocation'), value: <Money minor={summary.committedMonthlyMinor} /> }]} testId="explain-goals" />
+              <ExplainSheet title={t('goals.title')} formula={t('goals.explain')} rows={[{ label: t('goals.allocation'), value: <Money minor={committedMinor} /> }]} testId="explain-goals">
+                {hasInvested && (
+                  <section className="mt-4 border-t border-border pt-3" data-testid="explain-tax">
+                    <h3 className="font-semibold">{t('invest.tax.explainTitle')}</h3>
+                    <p className="mt-1 text-sm text-muted">{t('invest.tax.explain')}</p>
+                    <dl className="mt-2 divide-y divide-border text-sm">
+                      <div className="flex justify-between gap-3 py-2">
+                        <dt>{t('invest.tax.rate')}</dt>
+                        <dd>{formatPercent(GAIN_TAX_RATE.stock, i18n.language as Locale)}</dd>
+                      </div>
+                      <div className="flex justify-between gap-3 py-2">
+                        <dt>{t('invest.tax.total')}</dt>
+                        <dd>
+                          <Money minor={all.reduce((sum, g) => sum + g.taxMinor, 0)} decimals={0} />
+                        </dd>
+                      </div>
+                    </dl>
+                  </section>
+                )}
+              </ExplainSheet>
             </div>
+            {hasInvested && (
+              <div className="mt-3" data-testid="goals-tax-mode">
+                <Segmented<TaxMode>
+                  value={taxMode}
+                  onChange={setTaxMode}
+                  label={t('invest.tax.label')}
+                  options={[
+                    { value: 'before', label: t('invest.tax.before') },
+                    { value: 'after', label: t('invest.tax.after') },
+                  ]}
+                />
+              </div>
+            )}
             <p className="mt-2 text-sm">
-              {t('goals.allocation')}: {summary.noSurplus ? t('goals.noSurplus') : t('goals.allocationLine', pf({ committedMinor: summary.committedMonthlyMinor, surplusMinor: summary.surplusMinor }))}
+              {t('goals.allocation')}: {summary.noSurplus ? t('goals.noSurplus') : t('goals.allocationLine', pf({ committedMinor, surplusMinor: summary.surplusMinor }))}
             </p>
           </Card>
           <div className="grid gap-3 md:grid-cols-2">
             {visible.map((g) => (
-              <GoalCard key={g.id} g={g} onEdit={canWrite ? () => setEditing(g) : undefined} onContribute={canWrite ? () => setContrib(g) : undefined} onFund={canWrite ? () => setFund(g) : undefined} />
+              <GoalCard key={g.id} g={g} afterTax={afterTax} onEdit={canWrite ? () => setEditing(all.find((x) => x.id === g.id)!) : undefined} onContribute={canWrite ? () => setContrib(g) : undefined} onFund={canWrite ? () => setFund(g) : undefined} />
             ))}
           </div>
         </>

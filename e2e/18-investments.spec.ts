@@ -59,6 +59,52 @@ test('investments: holdings file → split Nasdaq between goals → a goal funde
   await fund.getByTestId('alloc-save').click();
   await expect(fund).toBeHidden();
   await expect(car.getByTestId('goal-invested')).toContainText('28,982');
+
+  // reached before tax, not after: S&P (₪11,787.60, cost ₪9,400 → tax ₪596.90) funds a ₪11,500 goal
+  const laptop = (await api(page, 'POST', '/api/goals', { name: 'Laptop', targetMinor: 11_500_00 })) as { id: string };
+  const holdings = (await api(page, 'GET', '/api/holdings')) as { holdings: { id: string; name: string }[] };
+  const spx = holdings.holdings.find((h) => h.name.includes('S&P'))!;
+  await api(page, 'PUT', `/api/holdings/${spx.id}/allocations`, { parts: [{ goalId: laptop.id, percentBp: 10000 }] });
+  await page.reload();
+  const lap = page.getByTestId('goal-card').filter({ hasText: 'Laptop' });
+  await expect(lap).toHaveAttribute('data-status', 'completed');
+  await expect(lap.getByTestId('goal-tax-marker')).toContainText(/Done before tax.*309.*short after tax/);
+  await expect(lap.getByTestId('goal-contribute')).toBeVisible();
+
+  // after tax: 25 % of each holding's gain, in the goal's share (Nasdaq 30 % → ₪1,405.53, fund ₪5,000 → ₪19.37)
+  await page.getByTestId('goals-tax-mode').getByRole('radio', { name: 'After tax' }).click();
+  await expect(car.getByTestId('goal-tax')).toContainText('1,425');
+  await expect(car.getByTestId('goal-invested')).toContainText('27,557');
+  await expect(lap).toHaveAttribute('data-status', 'no_deadline'); // not done after tax
+  await expect(lap.getByTestId('goal-tax-marker')).toHaveAttribute('data-short', 'true');
+  await page.getByTestId('explain-goals-open').click();
+  await expect(page.getByTestId('explain-tax')).toContainText('25%');
+  await page.getByTestId('explain-goals').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByTestId('explain-goals')).toBeHidden();
+  await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 });
+  await car.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: 'e2e/screenshots/invest-goals-after-tax.png', fullPage: true });
+  await page.reload();
+  await expect(car.getByTestId('goal-tax')).toBeVisible(); // remembered on this device
+  // the account's first file: purchase dates unknown, so inflation is not taken off yet
+  await expect(car.getByTestId('goal-tax-nodate')).toBeVisible();
+  // set when the Nasdaq fund was bought: the inflation since then is not taxed (D-R40)
+  await page.goto('/investments');
+  await page.getByTestId('holding-row').filter({ hasText: 'נאסד' }).click();
+  await page.getByTestId('holding-tab-details').click();
+  const purchases = page.getByTestId('holding-purchases');
+  await expect(purchases.getByTestId('holding-tax')).toContainText('4,685');
+  const twoYearsAgo = new Date(Date.now() - 730 * 86_400_000).toISOString().slice(0, 10);
+  await purchases.getByTestId('holding-lot-date').fill(twoYearsAgo);
+  await purchases.getByTestId('holding-lot-date').blur();
+  await expect(purchases.getByTestId('holding-tax')).toContainText('Inflation since buying');
+  await expect(purchases.getByTestId('holding-tax')).not.toContainText('4,685');
+  await page.screenshot({ path: 'e2e/screenshots/invest-purchases.png' });
+  await page.goto('/goals');
+  await expect(car.getByTestId('goal-inflation')).toBeVisible();
+  await expect(car.getByTestId('goal-tax')).not.toContainText('1,425');
+  await page.getByTestId('goals-tax-mode').getByRole('radio', { name: 'Before tax' }).click();
+  await expect(car.getByTestId('goal-tax')).toBeHidden();
   await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 });
   await car.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'e2e/screenshots/invest-goals.png', fullPage: true });
