@@ -124,7 +124,7 @@ export function AllocationEditor({ side, rows, totalMinor, busy, onSave, testId 
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   {s.mode === 'pct' ? (
                     <>
-                      <div className="relative w-24">
+                      <div className="relative w-24" dir="ltr">
                         <Input inputMode="decimal" dir="ltr" value={s.pct} onChange={(e) => set(r.id, { pct: e.target.value })} aria-label={t('invest.alloc.percent')} className="pe-7" data-testid="alloc-pct" />
                         <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-sm text-muted">%</span>
                       </div>
