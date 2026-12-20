@@ -3,7 +3,6 @@
  * credential is involved. Values are converted to shekels: TASE quotes come in agorot (ILA), other
  * currencies go through the <CUR>ILS exchange rate.
  */
-import type { AppEnv } from '../env';
 
 export interface Quote {
   symbol: string;
@@ -59,6 +58,17 @@ async function chartMeta(symbol: string): Promise<ChartMeta | null> {
   }
 }
 
+/**
+ * Quotes in a currency's minor unit (agorot, pence, cents) → the major currency and a divisor.
+ * Case matters: Yahoo writes pence as "GBp", pounds as "GBP".
+ */
+const MINOR: Record<string, string> = { ILA: 'ILS', GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR', ZAC: 'ZAR' };
+export function major(currency: string | undefined): { cur: string; div: number } {
+  const c = currency ?? 'ILS';
+  if (MINOR[c]) return { cur: MINOR[c]!, div: 100 };
+  return { cur: c.toUpperCase(), div: 1 };
+}
+
 const yahoo: PriceProvider = {
   id: 'yahoo',
   async quotes(symbols) {
@@ -71,7 +81,7 @@ const yahoo: PriceProvider = {
       }),
     );
     const fx = new Map<string, number>([['ILS', 1]]);
-    const need = [...new Set([...metas.values()].map((m) => (m.currency ?? 'ILS').toUpperCase()).filter((c) => c !== 'ILS' && c !== 'ILA'))];
+    const need = [...new Set([...metas.values()].map((m) => major(m.currency).cur).filter((c) => c !== 'ILS'))];
     await Promise.all(
       need.map(async (c) => {
         const m = await chartMeta(`${c}ILS=X`);
@@ -79,18 +89,18 @@ const yahoo: PriceProvider = {
       }),
     );
     for (const [s, m] of metas) {
-      const cur = (m.currency ?? 'ILS').toUpperCase();
+      const { cur, div } = major(m.currency);
       const price = m.regularMarketPrice!;
-      const priceIls = cur === 'ILA' ? price / 100 : fx.has(cur) ? price * fx.get(cur)! : null;
-      if (priceIls === null) continue;
-      out.set(s, { symbol: s, priceIls, price, currency: cur === 'ILA' ? 'ILA' : cur });
+      const rate = fx.get(cur);
+      if (rate === undefined) continue;
+      out.set(s, { symbol: s, priceIls: (price / div) * rate, price, currency: (m.currency ?? 'ILS').slice(0, 3) });
     }
     return out;
   },
 };
 
 /** null when prices are turned off. */
-export function priceProvider(env: Pick<AppEnv, 'PRICE_PROVIDER'>): PriceProvider | null {
+export function priceProvider(env: { PRICE_PROVIDER?: string }): PriceProvider | null {
   const id = (env.PRICE_PROVIDER || 'yahoo').toLowerCase();
   if (id === 'off') return null;
   return id === 'mock' ? mock : yahoo;

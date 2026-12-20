@@ -29,6 +29,9 @@ interface Row {
   archived: number;
 }
 
+/** Holdings count only in an investment account that is not archived (the same rule as the account list). */
+export const ACTIVE = 'JOIN accounts a ON a.id = h.account_id AND a.household_id = ?1 AND a.is_investment = 1 AND a.archived = 0';
+
 /** A plain US-style ticker in the security column can be priced as is. */
 const tickerGuess = (securityId: string | null | undefined) => (securityId && /^[A-Z]{1,5}$/.test(securityId) ? securityId : null);
 
@@ -70,7 +73,7 @@ holdingRoutes.get('/', async (c) => {
   const today = householdToday(hh);
   const [accounts, rows, goals, allocs, prev] = await db.batch([
     db.stmt('SELECT id, name, bank_id, institution FROM accounts WHERE household_id = ?1 AND is_investment = 1 AND archived = 0 ORDER BY created_at'),
-    db.stmt('SELECT * FROM holdings WHERE household_id = ?1 AND archived = 0 ORDER BY value_minor DESC, name'),
+    db.stmt(`SELECT h.* FROM holdings h ${ACTIVE} WHERE h.household_id = ?1 AND h.archived = 0 ORDER BY h.value_minor DESC, h.name`),
     db.stmt("SELECT id, name, status, target_minor FROM goals WHERE household_id = ?1 AND status <> 'archived' ORDER BY priority, created_at"),
     db.stmt('SELECT goal_id, holding_id, percent_bp, amount_minor FROM goal_allocations WHERE household_id = ?1'),
     // the latest value recorded on an earlier day than the current one
@@ -137,12 +140,33 @@ holdingRoutes.post('/', async (c) => {
   const { db, hh, userId } = tctx(c);
   await investmentAccount(db, b.accountId);
   const today = householdToday(hh);
-  const key = (b.securityId ? b.securityId.replace(/\s+/g, '').toUpperCase() : norm(b.name)).slice(0, 60);
-  if (await db.first('SELECT 1 FROM holdings WHERE household_id = ?1 AND account_id = ?2 AND security_key = ?3 AND archived = 0', b.accountId, key)) throw new HttpError(409, 'duplicate', 'Already in this account');
+  // the same key as a file import would give (upper case), so a later file updates this row
+  const key = (b.securityId ? b.securityId.replace(/\s+/g, '') : norm(b.name)).toUpperCase().slice(0, 60);
+  const old = await db.first<{ id: string; archived: number }>('SELECT id, archived FROM holdings WHERE household_id = ?1 AND account_id = ?2 AND security_key = ?3', b.accountId, key);
+  if (old && old.archived === 0) throw new HttpError(409, 'duplicate', 'Already in this account');
+  const symbol = b.marketSymbol?.toUpperCase() ?? tickerGuess(b.securityId?.toUpperCase());
+  if (old) {
+    // a sold holding comes back with its goal parts and history (D-R38)
+    await db.batch([
+      db.stmt(
+        `UPDATE holdings SET name = ?3, kind = ?4, quantity = ?5, price = NULL, value_minor = ?6, cost_minor = ?7, as_of = ?8, source = 'manual',
+           market_symbol = COALESCE(?9, market_symbol), archived = 0 WHERE household_id = ?1 AND id = ?2`,
+        old.id,
+        b.name,
+        b.kind ?? guessKind(b.name),
+        b.quantity ?? 0,
+        b.valueMinor,
+        b.costMinor ?? null,
+        today,
+        symbol,
+      ),
+      historyStmt(db, old.id, today, b.valueMinor),
+      accountSnapshotStmt(db, b.accountId, today),
+    ]);
+    return c.json({ id: old.id }, 201);
+  }
   const id = newId();
   await db.batch([
-    // a sold holding with the same key comes back instead of a second row
-    db.stmt('DELETE FROM holdings WHERE household_id = ?1 AND account_id = ?2 AND security_key = ?3 AND archived = 1', b.accountId, key),
     db.insertStmt('holdings', {
       id,
       account_id: b.accountId,
@@ -156,7 +180,7 @@ holdingRoutes.post('/', async (c) => {
       cost_minor: b.costMinor ?? null,
       as_of: today,
       source: 'manual',
-      market_symbol: b.marketSymbol?.toUpperCase() ?? tickerGuess(b.securityId?.toUpperCase()),
+      market_symbol: symbol,
       created_at: nowIso(),
     }),
     historyStmt(db, id, today, b.valueMinor),
@@ -259,7 +283,7 @@ holdingRoutes.post('/import', async (c) => {
       continue;
     }
     stmts.push(historyStmt(db, h.id, b.asOf, r.valueMinor));
-    if (h.as_of > b.asOf && h.archived === 0) continue; // a newer value is already in
+    if (h.as_of > b.asOf) continue; // a newer value (or a newer "sold") is already in
     stmts.push(
       db.stmt(
         `UPDATE holdings SET name = ?3, quantity = ?4, price = ?5, currency = ?6, value_minor = ?7, cost_minor = COALESCE(?8, cost_minor),
@@ -293,7 +317,7 @@ holdingRoutes.post('/refresh', async (c) => {
   const provider = priceProvider(c.env);
   if (!provider) throw new HttpError(400, 'prices_off', 'Market prices are turned off');
   const today = householdToday(hh);
-  const hs = await db.all<Row>('SELECT * FROM holdings WHERE household_id = ?1 AND archived = 0 AND market_symbol IS NOT NULL');
+  const hs = await db.all<Row>(`SELECT h.* FROM holdings h ${ACTIVE} WHERE h.household_id = ?1 AND h.archived = 0 AND h.market_symbol IS NOT NULL`);
   if (!hs.length) return c.json({ updated: 0, failed: [] as string[] });
   const quotes = await provider.quotes(hs.map((h) => h.market_symbol!));
   const stmts: D1PreparedStatement[] = [];
@@ -325,9 +349,12 @@ holdingRoutes.put('/:id/allocations', async (c) => {
   if (!(await db.owns('holdings', hid))) throw notFound();
   await db.assertOwned({ goals: b.parts.map((p) => p.goalId) });
   if (new Set(b.parts.map((p) => p.goalId)).size !== b.parts.length) throw new HttpError(400, 'duplicate', 'One part per goal');
+  if (b.parts.length && (await db.first("SELECT 1 FROM goals WHERE household_id = ?1 AND status = 'archived' AND id IN (SELECT value FROM json_each(?2))", JSON.stringify(b.parts.map((p) => p.goalId)))))
+    throw new HttpError(400, 'goal_archived', 'Archived goal');
   if (b.parts.reduce((s, p) => s + (p.percentBp ?? 0), 0) > 10000) throw new HttpError(400, 'over_allocated', 'More than 100 %');
   await db.batch([
-    db.stmt('DELETE FROM goal_allocations WHERE household_id = ?1 AND holding_id = ?2', hid),
+    // parts of archived goals are not shown in the editor, so they are kept as they are
+    db.stmt("DELETE FROM goal_allocations WHERE household_id = ?1 AND holding_id = ?2 AND goal_id IN (SELECT id FROM goals WHERE household_id = ?1 AND status <> 'archived')", hid),
     ...b.parts.map((p) => db.insertStmt('goal_allocations', { id: newId(), goal_id: p.goalId, holding_id: hid, percent_bp: p.percentBp ?? null, amount_minor: p.amountMinor ?? null, created_at: nowIso() })),
   ]);
   return c.json({ ok: true });

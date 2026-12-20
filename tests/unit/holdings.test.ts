@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { guessKind, investedByGoal, percentTaken, splitHoldings, valuesAt, type AllocationIn } from '../../src/shared/domain/holdings';
+import { guessKind, investedByGoal, investedSeries, percentTaken, splitHoldings, valueOn, valuesAt, type AllocationIn } from '../../src/shared/domain/holdings';
 import { goalView, type GoalIn } from '../../src/shared/domain/goals';
-import { parseHoldings } from '../../src/shared/import/holdings';
+import { currencyOf, parseHoldings } from '../../src/shared/import/holdings';
+import { major } from '../../src/server/lib/prices';
 
 const a = (goal: string, holding: string, pct: number | null, amt: number | null = null): AllocationIn => ({ goal_id: goal, holding_id: holding, percent_bp: pct, amount_minor: amt });
 
@@ -101,5 +102,58 @@ describe('parseHoldings', () => {
     expect(guessKind('iShares S&P 500')).toBe('etf');
     expect(guessKind('טבע')).toBe('stock');
     expect(guessKind('ממשלתי שקלית 0327')).toBe('bond');
+  });
+});
+
+describe('review fixes (PR #37)', () => {
+  const head = ['שם נייר', 'מספר נייר', 'כמות', 'שער', 'מטבע'];
+  it('a Hebrew price (שער) without a value column is in agorot', () => {
+    const r = parseHoldings([head, ['קסם נאסד"ק', '5124482', 1850, 4321.1, 'ש"ח']])!.rows[0]!;
+    expect(r.valueMinor).toBe(Math.round(1850 * 4321.1));
+    expect(r.computed).toBe(true);
+  });
+  it('total rows in every Hebrew spelling are skipped', () => {
+    for (const label of ['סך הכל', 'סך הכול', 'סה"כ', 'סך הכל:'])
+      expect(parseHoldings([['שם נייר', 'שווי'], ['א', 100], [label, 100]])!.rows.map((x) => x.name)).toEqual(['א']);
+  });
+  it('currency names map to ISO codes; unknown text is not sent', () => {
+    expect(currencyOf('דולר')).toBe('USD');
+    expect(currencyOf('$')).toBe('USD');
+    expect(currencyOf('אירו')).toBe('EUR');
+    expect(currencyOf('ש"ח')).toBe('ILS');
+    expect(currencyOf('usd')).toBe('USD');
+    expect(currencyOf('מטבע זר')).toBeNull();
+    const rows = parseHoldings([['שם נייר', 'שווי בש"ח', 'מטבע'], ['Apple', 1000, 'דולר'], ['X', 5, 'מטבע זר']])!.rows;
+    expect(rows.map((x) => x.currency)).toEqual(['USD', 'ILS']);
+  });
+  it('a negative line is skipped, the rest imports', () => {
+    const p = parseHoldings([['שם נייר', 'שווי'], ['יתרה במזומן', '(1,250.00)'], ['קרן', 500]])!;
+    expect(p.rows.map((x) => x.name)).toEqual(['קרן']);
+    expect(p.skipped).toBe(1);
+  });
+  it('keys are upper case (a file and a hand entry match)', () => {
+    expect(parseHoldings([['Name', 'Value'], ['iShares Core S&P 500', 10]])!.rows[0]!.securityKey).toBe('ISHARES CORE S&P 500');
+  });
+  it('quotes in minor units are divided by 100 before the exchange rate', () => {
+    expect(major('GBp')).toEqual({ cur: 'GBP', div: 100 });
+    expect(major('ILA')).toEqual({ cur: 'ILS', div: 100 });
+    expect(major('GBP')).toEqual({ cur: 'GBP', div: 1 });
+    expect(major('usd')).toEqual({ cur: 'USD', div: 1 });
+  });
+  it('a milestone reached through investments keeps the date it was first reached', () => {
+    const g: GoalIn = { id: 'car', name: 'Car', target_minor: 100_00, start_minor: 0, start_date: '2026-01-01', target_date: null, priority: 1, status: 'active' };
+    const hist = [
+      { holding_id: 'h', date: '2026-02-01', value_minor: 100_00 },
+      { holding_id: 'h', date: '2026-03-10', value_minor: 200_00 },
+      { holding_id: 'h', date: '2026-04-01', value_minor: 180_00 },
+    ];
+    const ser = investedSeries(hist, [a('car', 'h', 3000)], new Map([['car', 0]])).get('car')!;
+    expect(ser).toEqual([{ date: '2026-02-01', minor: 30_00 }, { date: '2026-03-10', minor: 60_00 }, { date: '2026-04-01', minor: 54_00 }]);
+    expect(valueOn(ser, '2026-03-31')).toBe(60_00);
+    expect(valueOn(ser, '2026-01-15')).toBe(0);
+    for (const T of ['2026-05-31', '2026-06-30']) {
+      const v = goalView(g, [], T, valueOn(ser, T), ser);
+      expect(v.milestones).toEqual([{ pct: 25, date: '2026-02-01' }, { pct: 50, date: '2026-03-10' }]);
+    }
   });
 });

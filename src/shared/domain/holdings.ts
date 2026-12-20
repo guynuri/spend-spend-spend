@@ -92,6 +92,40 @@ export function valuesAt(history: { holding_id: string; date: string; value_mino
   return new Map([...best].map(([k, v]) => [k, v.v]));
 }
 
+/**
+ * What the holdings set aside for each goal were worth over time: one point per day on which any holding's
+ * value changed (and the goal's amount with it). Built in one pass over the value history.
+ */
+export function investedSeries(history: { holding_id: string; date: string; value_minor: number }[], allocations: AllocationIn[], goalRank: Map<string, number>): Map<string, { date: string; minor: number }[]> {
+  const out = new Map<string, { date: string; minor: number }[]>();
+  if (!allocations.length) return out;
+  const used = new Set(allocations.map((a) => a.holding_id));
+  const sorted = history.filter((h) => used.has(h.holding_id)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const values = new Map<string, number>();
+  for (let i = 0; i < sorted.length; ) {
+    const d = sorted[i]!.date;
+    for (; i < sorted.length && sorted[i]!.date === d; i++) values.set(sorted[i]!.holding_id, sorted[i]!.value_minor);
+    const by = investedByGoal(splitHoldings(values, allocations, goalRank).parts);
+    for (const g of new Set(allocations.map((a) => a.goal_id))) {
+      const pts = out.get(g) ?? [];
+      const v = by.get(g) ?? 0;
+      if (!pts.length || pts[pts.length - 1]!.minor !== v) pts.push({ date: d, minor: v });
+      out.set(g, pts);
+    }
+  }
+  return out;
+}
+
+/** A step series' value on date `d` (0 before its first point). */
+export const valueOn = (pts: { date: string; minor: number }[] | undefined, d: string) => {
+  let v = 0;
+  for (const p of pts ?? []) {
+    if (p.date > d) break;
+    v = p.minor;
+  }
+  return v;
+};
+
 /** Total percentage share of one holding across goals, leaving out one goal's own share (for "is there room?" checks). */
 export function percentTaken(allocations: AllocationIn[], holdingId: string, exceptGoal?: string): number {
   return allocations.filter((a) => a.holding_id === holdingId && a.goal_id !== exceptGoal && a.percent_bp !== null).reduce((s, a) => s + a.percent_bp!, 0);

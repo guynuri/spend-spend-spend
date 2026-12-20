@@ -55,7 +55,18 @@ const classify = (h: string): Col | null => {
   return null;
 };
 const SHEKEL = /ש"ח|₪|ils|nis|שקל/;
-const TOTAL = /^(סה"כ|סך הכל|סך הכול|total|totals|grand total)\b|סה"כ/;
+// JS \b only knows ASCII letters, so a Hebrew word's end is a space, ':' or the end of the text
+const TOTAL = /^(סה"כ|סך הכל|סך הכול|total|totals|grand total)(?=[\s:]|$)|סה"כ/;
+
+/** "דולר", "$", "usd" → USD; unknown text → null (the server then keeps shekels). */
+export function currencyOf(text: string): string | null {
+  const n = norm(text);
+  if (!n || SHEKEL.test(n) || n === 'ש"ח') return 'ILS';
+  if (/דולר|\$|usd/.test(n)) return 'USD';
+  if (/אירו|יורו|€|eur/.test(n)) return 'EUR';
+  if (/ליש"ט|לירה שטרלינג|£|gbp/.test(n)) return 'GBP';
+  return /^[a-z]{3}$/.test(n) ? n.toUpperCase() : null;
+}
 
 function header(grid: Grid) {
   for (let i = 0; i < Math.min(40, grid.length); i++) {
@@ -71,7 +82,9 @@ function header(grid: Grid) {
     // several value columns (in the security's currency and in shekels): prefer shekels
     if (values.length) cols.value = values.find((j) => SHEKEL.test(norm(String(grid[i]![j])))) ?? values[values.length - 1]!;
     const named = cols.name !== undefined || cols.id !== undefined;
-    if (named && (cols.value !== undefined || (cols.quantity !== undefined && cols.price !== undefined))) return { row: i, cols };
+    // a Hebrew price column ("שער") is in agorot for shekel securities, as on the Tel Aviv exchange
+    const agorot = cols.price !== undefined && /שער/.test(norm(String(grid[i]![cols.price])));
+    if (named && (cols.value !== undefined || (cols.quantity !== undefined && cols.price !== undefined))) return { row: i, cols, agorot };
   }
   return null;
 }
@@ -102,23 +115,28 @@ export function parseHoldings(grid: Grid): HoldingsParse | null {
     }
     const quantity = num(at(r, 'quantity')) ?? 0;
     const price = num(at(r, 'price'));
+    const currencyText = cellText(at(r, 'currency'));
+    const currency = currencyText ? currencyOf(currencyText) : 'ILS';
     let value = parseAmount(at(r, 'value'));
     let computed = false;
     if (value === null && price !== null && quantity) {
-      value = Math.round(quantity * price * 100);
+      // without a value column: units × price, the price in agorot when the file says so
+      value = Math.round(quantity * price * (h.agorot && (currency ?? 'ILS') === 'ILS' ? 1 : 100));
       computed = true;
     }
-    if (value === null) {
+    // a negative line (overdrawn cash, a short position) is not a holding to set aside; it is skipped, not fatal
+    if (value === null || value < 0 || quantity < 0) {
       skipped++;
       continue;
     }
     // only a total cost column counts; a unit cost ("שער עלות") is often in agorot, so it is not multiplied out
-    const cost = parseAmount(at(r, 'cost'));
+    const rawCost = parseAmount(at(r, 'cost'));
+    const cost = rawCost !== null && rawCost >= 0 ? rawCost : null;
     const securityId = idText && idText !== name ? idText.replace(/\s+/g, '') : null;
-    let key = securityId ? securityId.toUpperCase() : norm(name);
+    // the same key on every path (file, by hand): upper case
+    let key = (securityId ?? norm(name)).toUpperCase();
     while (seen.has(key)) key += '+';
     seen.add(key);
-    const currencyText = cellText(at(r, 'currency'));
     rows.push({
       securityKey: key.slice(0, 60),
       securityId: securityId?.slice(0, 30) ?? null,
@@ -126,7 +144,7 @@ export function parseHoldings(grid: Grid): HoldingsParse | null {
       kind: guessKind(name),
       quantity,
       price,
-      currency: currencyText ? (SHEKEL.test(norm(currencyText)) ? 'ILS' : currencyText.toUpperCase().slice(0, 3)) : 'ILS',
+      currency: currency ?? 'ILS',
       valueMinor: value,
       costMinor: cost,
       computed,

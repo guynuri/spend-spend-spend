@@ -113,18 +113,24 @@ function HoldingForm({ h, accountId, onDone }: { h: HoldingView | null; accountI
   const [value, setValue] = useState(h ? minorToInput(h.valueMinor) : '');
   const [cost, setCost] = useState(h?.costMinor !== null && h?.costMinor !== undefined ? minorToInput(h.costMinor) : '');
   const [symbol, setSymbol] = useState(h?.marketSymbol ?? '');
+  const [secId, setSecId] = useState('');
   const vm = parseMoneyInput(value);
   const cm = cost.trim() ? parseMoneyInput(cost) : null;
   const q = qty.trim() ? Number(qty.replace(/,/g, '')) : 0;
   const ok = name.trim() && vm !== null && vm >= 0 && (cost.trim() === '' || (cm !== null && cm >= 0)) && Number.isFinite(q) && q >= 0 && (!symbol.trim() || /^[A-Za-z0-9^][A-Za-z0-9.\-=^]*$/.test(symbol.trim()));
   const body = { name: name.trim(), kind, quantity: q, ...(h && vm === h.valueMinor ? {} : { valueMinor: vm }), costMinor: cm, marketSymbol: symbol.trim() || null };
-  const save = useApiMutation(() => (h ? patch(`/api/holdings/${h.id}`, body) : post('/api/holdings', { ...body, accountId, valueMinor: vm })), { invalidate: HOLDINGS_DEPENDENT, onSuccess: onDone, successKey: 'ledger.saved' });
+  const save = useApiMutation(() => (h ? patch(`/api/holdings/${h.id}`, body) : post('/api/holdings', { ...body, accountId, valueMinor: vm, ...(secId.trim() ? { securityId: secId.trim() } : {}) })), { invalidate: HOLDINGS_DEPENDENT, onSuccess: onDone, successKey: 'ledger.saved' });
   const remove = useApiMutation(() => del(`/api/holdings/${h!.id}`), { invalidate: HOLDINGS_DEPENDENT, onSuccess: onDone });
   return (
     <div className="flex flex-col gap-3">
       <Field label={t('invest.form.name')} htmlFor="h-name">
         <Input id="h-name" dir="auto" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} data-testid="holding-name" />
       </Field>
+      {!h && (
+        <Field label={t('invest.form.securityId')} htmlFor="h-secid" hint={t('invest.form.securityIdHint')}>
+          <Input id="h-secid" dir="ltr" maxLength={30} value={secId} onChange={(e) => setSecId(e.target.value)} data-testid="holding-secid" />
+        </Field>
+      )}
       <Field label={t('invest.form.kind')} htmlFor="h-kind">
         <Select id="h-kind" value={kind} onChange={(e) => setKind(e.target.value as HoldingKind)}>
           {HOLDING_KINDS.map((k) => (

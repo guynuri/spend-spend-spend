@@ -240,7 +240,9 @@
     "not_investment": "That isn't an investment account.",
     "over_allocated": "That's more than 100% of this holding.",
     "duplicate": "It's already there.",
-    "prices_off": "Market prices are turned off."
+    "prices_off": "Market prices are turned off.",
+    "goal_archived": "That goal is archived.",
+    "holding_sold": "That holding was sold."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -1835,7 +1837,9 @@
       "quantity": "Units",
       "symbol": "Market symbol (optional)",
       "symbolHint": "With a symbol (e.g. QQQ, or TEVA.TA for a Tel Aviv share) the value follows the market price × units once a day. Without one it changes when you upload a file or edit it.",
-      "deleteConfirm": "Delete this holding and what is set aside from it?"
+      "deleteConfirm": "Delete this holding and what is set aside from it?",
+      "securityId": "Security number (optional)",
+      "securityIdHint": "As in your broker’s file, so the next file updates this holding."
     },
     "alloc": {
       "preview": "How this holding is split",
