@@ -1907,7 +1907,8 @@
       "undated": "{{amount}} of the cost has no purchase date, so its whole gain is counted.",
       "foreign": "Quoted in a foreign currency: the whole gain is counted (inflation is not taken off).",
       "noCost": "Add the cost to estimate the tax.",
-      "none": "No purchases recorded."
+      "none": "No purchases recorded.",
+      "noIndex": "The price index for some purchase dates is not loaded yet (it updates daily, or the date is before 2000), so their inflation is not taken off for now."
     }
   }
 }
