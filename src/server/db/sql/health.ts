@@ -4,6 +4,7 @@ import { GENERAL_ID, monthlyBudgetLines, type BudgetCategoryIn, type BudgetMode,
 import { goalView, goalsSummary, type ContributionIn, type GoalIn, type GoalView } from '../../../shared/domain/goals';
 import { investedSeries, splitHoldings, valueOn, type AllocationIn, type HoldingKind } from '../../../shared/domain/holdings';
 import { goalTaxes, type TaxHolding } from '../../../shared/domain/tax';
+import type { Lot } from '../../../shared/domain/inflation';
 import { computeHealth, recommendations, type HealthInput, type HealthResult, type Recommendation } from '../../../shared/domain/health';
 import type { TenantDb } from '../tenant';
 import { occasionalByMonthStmt, pnlByMonthStmt, spentByCategoryStmt, toMonthMap, toPnlMap, toSpentMaps, type BaseFacts } from './facts';
@@ -47,7 +48,7 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
   const from = addMonths(months[0]!, -2);
   const { cal } = base;
   const ends = months.map((m) => minDate(cal.end(m), base.today));
-  const [pnl, debt, liquid, budgets, spent, goals, contribs, liquidCount, general, cats, occasional, allocs, hvals, hnow] = await q.batch([
+  const [pnl, debt, liquid, budgets, spent, goals, contribs, liquidCount, general, cats, occasional, allocs, hvals, hnow, lots] = await q.batch([
     pnlByMonthStmt(q, cal, from, toMonth),
     q.stmt(
       `SELECT ${cal.sql('l.date')} AS m, -SUM(l.amount_minor) AS debt FROM v_lines l JOIN categories c ON c.id = l.category_id AND c.household_id = ?1
@@ -75,10 +76,11 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
     ),
     // current value and cost of the same holdings, for the tax estimate (D-R39)
     q.stmt(
-      `SELECT h.id, h.kind, h.value_minor, h.cost_minor FROM holdings h
+      `SELECT h.id, h.kind, h.value_minor, h.cost_minor, h.currency FROM holdings h
          JOIN accounts a ON a.id = h.account_id AND a.household_id = ?1 AND a.is_investment = 1 AND a.archived = 0
         WHERE h.household_id = ?1 AND h.archived = 0`,
     ),
+    q.stmt('SELECT id, holding_id, date, quantity, cost_minor FROM holding_lots WHERE household_id = ?1'),
   ]);
   const p = toPnlMap(pnl);
   const debtMap = new Map((debt!.results as { m: string; debt: number }[]).map((r) => [r.m, r.debt]));
@@ -146,10 +148,18 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
   const current = out[out.length - 1]!;
   const prev = out[out.length - 2];
   const invNow = investedAt(base.today);
+  const lotsOf = new Map<string, Lot[]>();
+  for (const l of lots!.results as unknown as { id: string; holding_id: string; date: string | null; quantity: number | null; cost_minor: number }[])
+    lotsOf.set(l.holding_id, [...(lotsOf.get(l.holding_id) ?? []), { id: l.id, date: l.date, quantity: l.quantity, costMinor: l.cost_minor }]);
   const held = new Map(
-    (hnow!.results as unknown as { id: string; kind: HoldingKind; value_minor: number; cost_minor: number | null }[]).map((h): [string, TaxHolding] => [h.id, { id: h.id, kind: h.kind, valueMinor: h.value_minor, costMinor: h.cost_minor }]),
+    (hnow!.results as unknown as { id: string; kind: HoldingKind; value_minor: number; cost_minor: number | null; currency: string | null }[]).map((h): [string, TaxHolding] => [
+      h.id,
+      { id: h.id, kind: h.kind, valueMinor: h.value_minor, costMinor: h.cost_minor, currency: h.currency, lots: lotsOf.get(h.id) ?? [] },
+    ]),
   );
-  const taxes = goalTaxes(splitHoldings(new Map([...held].map(([id, h]) => [id, h.valueMinor])), al, rank).parts, held);
+  // the price index is only read when some goal draws on a holding
+  const cpi = al.length && held.size ? await q.cpi() : new Map<string, number>();
+  const taxes = goalTaxes(splitHoldings(new Map([...held].map(([id, h]) => [id, h.valueMinor])), al, rank).parts, held, cpi, base.today);
   const goalViews = gs.map((g) => goalView(g, cs, base.today, invNow.get(g.id) ?? 0, series.get(g.id), taxes.get(g.id)));
   const surplus = mean(lastCompleteMonths(base.complete, 3).map((m) => (p.get(m)?.income ?? 0) - smoothedExpenses(m)));
   return {

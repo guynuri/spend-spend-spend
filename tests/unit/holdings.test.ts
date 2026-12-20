@@ -160,14 +160,20 @@ describe('review fixes (PR #37)', () => {
 });
 
 describe('tax on gains, per goal (D-R39)', () => {
-  const H = (id: string, kind: TaxHolding['kind'], valueMinor: number, costMinor: number | null): TaxHolding => ({ id, kind, valueMinor, costMinor });
+  const H = (id: string, kind: TaxHolding['kind'], valueMinor: number, costMinor: number | null): TaxHolding => ({ id, kind, valueMinor, costMinor, currency: 'ILS', lots: [] });
+  const NO_CPI = new Map<string, number>();
+  const T = '2026-12-20';
+  const tax = (h: TaxHolding) => {
+    const r = holdingTax(h, NO_CPI, T);
+    return { taxMinor: r.taxMinor, known: r.known };
+  };
 
   it('25 % of the gain; no tax on a loss or on cash; unknown when the cost is missing', () => {
-    expect(holdingTax(H('a', 'etf', 80_000_00, 60_000_00))).toEqual({ taxMinor: 5_000_00, known: true });
-    expect(holdingTax(H('b', 'money_market', 36_465_00, 35_900_00))).toEqual({ taxMinor: 141_25, known: true });
-    expect(holdingTax(H('c', 'stock', 9_000_00, 10_000_00))).toEqual({ taxMinor: 0, known: true });
-    expect(holdingTax(H('d', 'cash', 5_000_00, null))).toEqual({ taxMinor: 0, known: true });
-    expect(holdingTax(H('e', 'fund', 5_000_00, null))).toEqual({ taxMinor: 0, known: false });
+    expect(tax(H('a', 'etf', 80_000_00, 60_000_00))).toEqual({ taxMinor: 5_000_00, known: true });
+    expect(tax(H('b', 'money_market', 36_465_00, 35_900_00))).toEqual({ taxMinor: 141_25, known: true });
+    expect(tax(H('c', 'stock', 9_000_00, 10_000_00))).toEqual({ taxMinor: 0, known: true });
+    expect(tax(H('d', 'cash', 5_000_00, null))).toEqual({ taxMinor: 0, known: true });
+    expect(tax(H('e', 'fund', 5_000_00, null))).toEqual({ taxMinor: 0, known: false });
   });
 
   it('a goal carries its share of each holding it draws on', () => {
@@ -183,9 +189,9 @@ describe('tax on gains, per goal (D-R39)', () => {
       { goal_id: 'car', holding_id: 'x', percent_bp: 5000, amount_minor: null },
     ];
     const { parts } = splitHoldings(new Map([...held].map(([k, h]) => [k, h.valueMinor])), al, new Map());
-    const t = goalTaxes(parts, held);
-    expect(t.get('car')).toEqual({ taxMinor: 1_500_00, noCostMinor: 5_000_00 });
-    expect(t.get('trip')).toEqual({ taxMinor: 1_000_00 + 125_00, noCostMinor: 0 });
+    const t = goalTaxes(parts, held, NO_CPI, T);
+    expect(t.get('car')).toEqual({ taxMinor: 1_500_00, noCostMinor: 5_000_00, inflationMinor: 0, noDateMinor: 24_000_00 }); // no purchase dates: all undated
+    expect(t.get('trip')).toEqual({ taxMinor: 1_000_00 + 125_00, noCostMinor: 0, inflationMinor: 0, noDateMinor: 26_000_00 });
   });
 
   it('after tax: saved, remaining, monthly need and status count the investments net of tax', () => {

@@ -8,7 +8,9 @@ import { priceProvider } from '../lib/prices';
 import type { TenantDb } from '../db/tenant';
 import { norm } from '../../shared/normalize';
 import { guessKind, splitHoldings, type AllocationIn, type HoldingKind } from '../../shared/domain/holdings';
-import { holdingAllocations, holdingCreate, holdingPatch, holdingsImport, type HoldingView, type HoldingsResponse } from '../../shared/schemas/holdings';
+import { holdingAllocations, holdingCreate, holdingPatch, holdingsImport, lotPatch, type HoldingView, type HoldingsResponse } from '../../shared/schemas/holdings';
+import { reconcileLots, type Lot } from '../../shared/domain/inflation';
+import { holdingTax, isShekel } from '../../shared/domain/tax';
 
 export const holdingRoutes = tenantGroup();
 
@@ -62,6 +64,43 @@ const accountSnapshotStmt = (db: TenantDb, accountId: string, date: string) =>
     date,
   );
 
+/** The purchases of the given holdings (all of the household's when no ids), by holding. */
+async function lotsOf(db: TenantDb, holdingIds?: string[]): Promise<Map<string, Lot[]>> {
+  const rows = holdingIds
+    ? await db.all<{ id: string; holding_id: string; date: string | null; quantity: number | null; cost_minor: number }>(
+        'SELECT id, holding_id, date, quantity, cost_minor FROM holding_lots WHERE household_id = ?1 AND holding_id IN (SELECT value FROM json_each(?2))',
+        JSON.stringify(holdingIds),
+      )
+    : await db.all<{ id: string; holding_id: string; date: string | null; quantity: number | null; cost_minor: number }>('SELECT id, holding_id, date, quantity, cost_minor FROM holding_lots WHERE household_id = ?1');
+  const out = new Map<string, Lot[]>();
+  for (const r of rows) out.set(r.holding_id, [...(out.get(r.holding_id) ?? []), { id: r.id, date: r.date, quantity: r.quantity, costMinor: r.cost_minor }]);
+  for (const l of out.values()) l.sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+  return out;
+}
+
+/**
+ * Statements that bring a holding's purchases in line with its new total cost (D-R40): more cost is a
+ * purchase dated `date`, less a sale from the oldest purchases. A cost that is not given leaves them.
+ */
+function lotStmts(db: TenantDb, holdingId: string, lots: Lot[], costMinor: number | null | undefined, quantityAdded: number | null, date: string | null): D1PreparedStatement[] {
+  if (costMinor === undefined) return [];
+  const ch = reconcileLots(lots, costMinor, quantityAdded, date, newId);
+  return [
+    ...ch.delete.map((id) => db.stmt('DELETE FROM holding_lots WHERE household_id = ?1 AND id = ?2', id)),
+    ...ch.update.map((u) => db.stmt('UPDATE holding_lots SET cost_minor = ?3, quantity = ?4 WHERE household_id = ?1 AND id = ?2', u.id, u.costMinor, u.quantity)),
+    ...ch.insert.map((l) => db.insertStmt('holding_lots', { id: l.id, holding_id: holdingId, date: l.date, quantity: l.quantity, cost_minor: l.costMinor, created_at: nowIso() })),
+  ];
+}
+
+/** The price index is fetched at most once a day; a failure only means no inflation adjustment yet. */
+async function freshCpi(db: TenantDb, env: { CPI_PROVIDER?: string }) {
+  try {
+    await db.refreshCpi(env);
+  } catch {
+    /* next time */
+  }
+}
+
 async function investmentAccount(db: TenantDb, accountId: string) {
   const a = await db.first<{ is_investment: number }>('SELECT is_investment FROM accounts WHERE household_id = ?1 AND id = ?2', accountId);
   if (!a) throw notFound();
@@ -71,6 +110,7 @@ async function investmentAccount(db: TenantDb, accountId: string) {
 holdingRoutes.get('/', async (c) => {
   const { db, hh } = tctx(c);
   const today = householdToday(hh);
+  const [lots, cpi] = await Promise.all([lotsOf(db), db.cpi()]);
   const [accounts, rows, goals, allocs, prev] = await db.batch([
     db.stmt('SELECT id, name, bank_id, institution FROM accounts WHERE household_id = ?1 AND is_investment = 1 AND archived = 0 ORDER BY created_at'),
     db.stmt(`SELECT h.* FROM holdings h ${ACTIVE} WHERE h.household_id = ?1 AND h.archived = 0 ORDER BY h.value_minor DESC, h.name`),
@@ -112,6 +152,11 @@ holdingRoutes.get('/', async (c) => {
       freeMinor: s.freeMinor,
       percentBp: s.percentBp,
       parts: split.parts.filter((x) => x.holdingId === h.id).map(({ goalId, percentBp, amountMinor, valueMinor, shortMinor }) => ({ goalId, percentBp, amountMinor, valueMinor, shortMinor })),
+      lots: (lots.get(h.id) ?? []).map((l) => ({ id: l.id, date: l.date, quantity: l.quantity, costMinor: l.costMinor })),
+      tax: (() => {
+        const t = holdingTax({ id: h.id, kind: h.kind, valueMinor: h.value_minor, costMinor: h.cost_minor, currency: h.currency, lots: lots.get(h.id) ?? [] }, cpi, today);
+        return t.known ? { taxMinor: t.taxMinor, inflationMinor: t.inflationMinor, undatedMinor: t.undatedMinor, shekel: isShekel(h.currency) } : null;
+      })(),
     };
   });
   const sum = (f: (h: HoldingView) => number) => holdings.reduce((a, h) => a + f(h), 0);
@@ -146,8 +191,10 @@ holdingRoutes.post('/', async (c) => {
   if (old && old.archived === 0) throw new HttpError(409, 'duplicate', 'Already in this account');
   const symbol = b.marketSymbol?.toUpperCase() ?? tickerGuess(b.securityId?.toUpperCase());
   if (old) {
-    // a sold holding comes back with its goal parts and history (D-R38)
+    // a sold holding comes back with its goal parts and history (D-R38), and new purchases (D-R40)
     await db.batch([
+      db.stmt('DELETE FROM holding_lots WHERE household_id = ?1 AND holding_id = ?2', old.id),
+      ...lotStmts(db, old.id, [], b.costMinor ?? null, b.quantity ?? null, b.boughtOn ?? null),
       db.stmt(
         `UPDATE holdings SET name = ?3, kind = ?4, quantity = ?5, price = NULL, value_minor = ?6, cost_minor = ?7, as_of = ?8, source = 'manual',
            market_symbol = COALESCE(?9, market_symbol), archived = 0 WHERE household_id = ?1 AND id = ?2`,
@@ -184,6 +231,7 @@ holdingRoutes.post('/', async (c) => {
       created_at: nowIso(),
     }),
     historyStmt(db, id, today, b.valueMinor),
+    ...lotStmts(db, id, [], b.costMinor ?? null, b.quantity ?? null, b.boughtOn ?? null),
     accountSnapshotStmt(db, b.accountId, today),
     db.audit(userId, 'holding.create', 'holding', id),
   ]);
@@ -197,7 +245,11 @@ holdingRoutes.patch('/:id', async (c) => {
   if (!h) throw notFound();
   const today = householdToday(hh);
   const valueChanged = b.valueMinor !== undefined && b.valueMinor !== h.value_minor;
+  // a new total cost is a purchase today (more) or a sale (less); the date can be changed on the purchase
+  const lotChanges =
+    b.costMinor !== undefined && b.costMinor !== h.cost_minor ? lotStmts(db, h.id, (await lotsOf(db, [h.id])).get(h.id) ?? [], b.costMinor, b.quantity !== undefined ? b.quantity - h.quantity : null, h.cost_minor === null ? null : today) : [];
   await db.batch([
+    ...lotChanges,
     db.stmt(
       `UPDATE holdings SET name = COALESCE(?3, name), kind = COALESCE(?4, kind), quantity = COALESCE(?5, quantity),
          cost_minor = CASE WHEN ?6 = 1 THEN ?7 ELSE cost_minor END, market_symbol = CASE WHEN ?8 = 1 THEN ?9 ELSE market_symbol END,
@@ -248,6 +300,11 @@ holdingRoutes.post('/import', async (c) => {
   if (b.asOf > today) throw new HttpError(400, 'date_in_future', 'Date in the future');
   const existing = await db.all<Row>('SELECT * FROM holdings WHERE household_id = ?1 AND account_id = ?2', b.accountId);
   const byKey = new Map(existing.map((h) => [h.security_key, h]));
+  const lots = await lotsOf(db, existing.map((h) => h.id));
+  // a holding new to an account that was already followed was bought since then: dated by the file (D-R40);
+  // in the account's first file the purchase dates are not known
+  const firstFile = !existing.some((h) => h.archived === 0);
+  const newDate = firstFile ? null : b.asOf;
   const keys = new Set<string>();
   const stmts: D1PreparedStatement[] = [];
   let added = 0;
@@ -278,12 +335,17 @@ holdingRoutes.post('/import', async (c) => {
           created_at: nowIso(),
         }),
         historyStmt(db, id, b.asOf, r.valueMinor),
+        ...lotStmts(db, id, [], r.costMinor ?? null, r.quantity, newDate),
       );
       added++;
       continue;
     }
     stmts.push(historyStmt(db, h.id, b.asOf, r.valueMinor));
     if (h.as_of > b.asOf) continue; // a newer value (or a newer "sold") is already in
+    // a sold holding bought again starts its purchases afresh
+    if (h.archived === 1) stmts.push(db.stmt('DELETE FROM holding_lots WHERE household_id = ?1 AND holding_id = ?2', h.id));
+    if (r.costMinor !== undefined && r.costMinor !== null)
+      stmts.push(...lotStmts(db, h.id, h.archived === 1 ? [] : (lots.get(h.id) ?? []), r.costMinor, h.archived === 1 ? r.quantity : r.quantity - h.quantity, h.archived === 1 ? newDate : b.asOf));
     stmts.push(
       db.stmt(
         `UPDATE holdings SET name = ?3, quantity = ?4, price = ?5, currency = ?6, value_minor = ?7, cost_minor = COALESCE(?8, cost_minor),
@@ -303,11 +365,16 @@ holdingRoutes.post('/import', async (c) => {
   if (b.removeMissing)
     for (const h of existing)
       if (!keys.has(h.security_key) && h.archived === 0 && h.as_of <= b.asOf) {
-        stmts.push(db.stmt("UPDATE holdings SET archived = 1, value_minor = 0, quantity = 0, as_of = ?3, source = 'file' WHERE household_id = ?1 AND id = ?2", h.id, b.asOf), historyStmt(db, h.id, b.asOf, 0));
+        stmts.push(
+          db.stmt("UPDATE holdings SET archived = 1, value_minor = 0, quantity = 0, as_of = ?3, source = 'file' WHERE household_id = ?1 AND id = ?2", h.id, b.asOf),
+          historyStmt(db, h.id, b.asOf, 0),
+          db.stmt('DELETE FROM holding_lots WHERE household_id = ?1 AND holding_id = ?2', h.id),
+        );
         sold++;
       }
   stmts.push(accountSnapshotStmt(db, b.accountId, b.asOf), db.audit(userId, 'holding.import', 'account', b.accountId, { added, updated, sold }));
   await db.batch(stmts);
+  await freshCpi(db, c.env);
   return c.json({ added, updated, sold });
 });
 
@@ -316,6 +383,7 @@ holdingRoutes.post('/refresh', async (c) => {
   const { db, hh } = tctx(c);
   const provider = priceProvider(c.env);
   if (!provider) throw new HttpError(400, 'prices_off', 'Market prices are turned off');
+  await freshCpi(db, c.env);
   const today = householdToday(hh);
   const hs = await db.all<Row>(`SELECT h.* FROM holdings h ${ACTIVE} WHERE h.household_id = ?1 AND h.archived = 0 AND h.market_symbol IS NOT NULL`);
   if (!hs.length) return c.json({ updated: 0, failed: [] as string[] });
@@ -339,6 +407,16 @@ holdingRoutes.post('/refresh', async (c) => {
   for (const a of accounts) stmts.push(accountSnapshotStmt(db, a, today));
   if (stmts.length) await db.batch(stmts);
   return c.json({ updated: hs.length - failed.length, failed: [...new Set(failed)] });
+});
+
+/** Sets when one purchase was made (D-R40); not in the future. */
+holdingRoutes.patch('/:id/lots/:lotId', async (c) => {
+  const b = await body(c, lotPatch);
+  const { db, hh } = tctx(c);
+  if (b.date && b.date > householdToday(hh)) throw new HttpError(400, 'date_in_future', 'Date in the future');
+  const r = await db.run('UPDATE holding_lots SET date = ?4 WHERE household_id = ?1 AND id = ?2 AND holding_id = ?3', c.req.param('lotId'), c.req.param('id'), b.date);
+  if (!r.meta.changes) throw notFound();
+  return c.json({ ok: true });
 });
 
 /** Replaces the goal parts of one holding. Shares may add up to 100 % at most. */

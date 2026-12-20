@@ -86,6 +86,23 @@ test('investments: holdings file → split Nasdaq between goals → a goal funde
   await page.screenshot({ path: 'e2e/screenshots/invest-goals-after-tax.png', fullPage: true });
   await page.reload();
   await expect(car.getByTestId('goal-tax')).toBeVisible(); // remembered on this device
+  // the account's first file: purchase dates unknown, so inflation is not taken off yet
+  await expect(car.getByTestId('goal-tax-nodate')).toBeVisible();
+  // set when the Nasdaq fund was bought: the inflation since then is not taxed (D-R40)
+  await page.goto('/investments');
+  await page.getByTestId('holding-row').filter({ hasText: 'נאסד' }).click();
+  await page.getByTestId('holding-tab-details').click();
+  const purchases = page.getByTestId('holding-purchases');
+  await expect(purchases.getByTestId('holding-tax')).toContainText('4,685');
+  const twoYearsAgo = new Date(Date.now() - 730 * 86_400_000).toISOString().slice(0, 10);
+  await purchases.getByTestId('holding-lot-date').fill(twoYearsAgo);
+  await purchases.getByTestId('holding-lot-date').blur();
+  await expect(purchases.getByTestId('holding-tax')).toContainText('Inflation since buying');
+  await expect(purchases.getByTestId('holding-tax')).not.toContainText('4,685');
+  await page.screenshot({ path: 'e2e/screenshots/invest-purchases.png' });
+  await page.goto('/goals');
+  await expect(car.getByTestId('goal-inflation')).toBeVisible();
+  await expect(car.getByTestId('goal-tax')).not.toContainText('1,425');
   await page.getByTestId('goals-tax-mode').getByRole('radio', { name: 'Before tax' }).click();
   await expect(car.getByTestId('goal-tax')).toBeHidden();
   await expect(page.getByText('Saved', { exact: true })).toBeHidden({ timeout: 15_000 });

@@ -16,6 +16,7 @@ export default defineConfig(async () => {
             AI_PROVIDER: 'mock',
             SHORTCUT_CHECK: 'skip',
             PRICE_PROVIDER: 'mock',
+            CPI_PROVIDER: 'mock',
           },
         },
       }),

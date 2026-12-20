@@ -17,8 +17,13 @@ export const holdingCreate = z
     valueMinor: posMinor,
     costMinor: posMinor.nullable().optional(),
     marketSymbol: symbol.nullable().optional(),
+    /** When it was bought, if known (D-R40). */
+    boughtOn: dateStr.nullable().optional(),
   })
   .strict();
+
+/** Sets the date of one purchase (null: not known). */
+export const lotPatch = z.object({ date: dateStr.nullable() }).strict();
 
 export const holdingPatch = z
   .object({
@@ -93,6 +98,10 @@ export interface HoldingView {
   freeMinor: number;
   percentBp: number;
   parts: HoldingPart[];
+  /** Its purchases, oldest first (D-R40). */
+  lots: { id: string; date: string | null; quantity: number | null; costMinor: number }[];
+  /** Tax if all of it were sold today; null when the cost is not known. */
+  tax: { taxMinor: number; inflationMinor: number; undatedMinor: number; shekel: boolean } | null;
 }
 
 export interface HoldingsResponse {

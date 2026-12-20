@@ -197,6 +197,16 @@ export function GoalCard({ g, afterTax, onEdit, onContribute, onFund }: { g: Goa
           {t('invest.tax.deducted', pf({ amountMinor: g.taxMinor }))}
         </p>
       )}
+      {afterTax && g.inflationMinor > 0 && (
+        <p className="mt-1 text-xs text-muted" data-testid="goal-inflation">
+          {t('invest.tax.inflationLine', pf({ amountMinor: g.inflationMinor }))}
+        </p>
+      )}
+      {afterTax && g.noDateMinor > 0 && (
+        <p className="mt-1 text-xs text-muted" data-testid="goal-tax-nodate">
+          {t('invest.tax.noDate', pf({ amountMinor: g.noDateMinor }))}
+        </p>
+      )}
       {afterTax && g.noCostMinor > 0 && (
         <p className="mt-1 text-xs text-warn" data-testid="goal-tax-nocost">
           {t('invest.tax.noCost', pf({ amountMinor: g.noCostMinor }))}

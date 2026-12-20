@@ -1839,7 +1839,9 @@
       "symbolHint": "With a symbol (e.g. QQQ, or TEVA.TA for a Tel Aviv share) the value follows the market price × units once a day. Without one it changes when you upload a file or edit it.",
       "deleteConfirm": "Delete this holding and what is set aside from it?",
       "securityId": "Security number (optional)",
-      "securityIdHint": "As in your broker’s file, so the next file updates this holding."
+      "securityIdHint": "As in your broker’s file, so the next file updates this holding.",
+      "boughtOn": "Bought on",
+      "boughtOnHint": "If you know it; you can set it later."
     },
     "alloc": {
       "preview": "How this holding is split",
@@ -1886,11 +1888,26 @@
       "noCost": "{{amount}} has no purchase cost, so its tax is not counted. Add the cost on the holding.",
       "afterInvested": "Investments after tax",
       "explainTitle": "Tax on investment gains",
-      "explain": "When you sell, Israel taxes the gain at 25 %: shares, ETFs, mutual funds, money-market funds (קרן כספית) and bonds alike. Gain = value now − what you paid. The law taxes only the gain above inflation; the app does not know the price index on each purchase date, so it counts the whole gain. The after-tax amount is therefore a little low — on the safe side. In a money-market fund most of the gain is often inflation, so its real tax is usually lower. A holding at a loss counts as no tax. Each goal carries its share of a holding's tax (30 % of a fund carries 30 % of its tax). Not included: the surtax on very high incomes, and pension savings such as קרן השתלמות.",
+      "explain": "When you sell, Israel taxes the real gain at 25 %: the gain above inflation since you bought (shares, ETFs, mutual funds, money-market funds (קרן כספית) and bonds alike). The app follows each purchase from your monthly broker files, uses the official consumer price index (Central Bureau of Statistics) known on the purchase date and today, and takes that inflation off the gain. A purchase whose date is not set, and a holding quoted in a foreign currency (its rule differs), are taxed on the whole gain, so the estimate stays on the safe side. A holding at a loss counts as no tax. Each goal carries its share of a holding's tax (30 % of a fund carries 30 % of its tax). Not included: the surtax on very high incomes, and pension savings such as קרן השתלמות.",
       "rate": "Tax rate on the gain",
       "total": "Estimated tax, all goals",
       "short": "Done before tax · {{amount}} short after tax",
-      "covered": "Covered after tax too"
+      "covered": "Covered after tax too",
+      "inflationLine": "Inflation since buying ≈ {{amount}} not taxed",
+      "noDate": "{{amount}} was bought on dates not set, so its inflation is still taxed. Set the dates on the holding."
+    },
+    "lots": {
+      "title": "Purchases & tax",
+      "hint": "Set when each purchase was made: the inflation since then is not taxed.",
+      "unknown": "Date not known",
+      "boughtOn": "Bought on",
+      "cost": "Cost",
+      "taxNow": "Tax if sold today ≈ {{amount}}",
+      "inflation": "Inflation since buying, not taxed: {{amount}}",
+      "undated": "{{amount}} of the cost has no purchase date, so its whole gain is counted.",
+      "foreign": "Quoted in a foreign currency: the whole gain is counted (inflation is not taken off).",
+      "noCost": "Add the cost to estimate the tax.",
+      "none": "No purchases recorded."
     }
   }
 }

@@ -11,6 +11,7 @@ export const TENANT_TABLES = [
   'goal_contributions',
   'goals',
   'holding_values',
+  'holding_lots',
   'holdings',
   'budgets',
   'general_budgets',

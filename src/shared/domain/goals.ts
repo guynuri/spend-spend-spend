@@ -30,6 +30,10 @@ export interface GoalView {
   taxMinor: number;
   /** Part of investedMinor whose cost is unknown, so its tax is not in taxMinor. */
   noCostMinor: number;
+  /** Inflation taken off the gains before the tax (D-R40). */
+  inflationMinor: number;
+  /** Part of investedMinor in shekel holdings with a purchase of unknown date (no inflation taken off). */
+  noDateMinor: number;
   progress: number;
   remainingMinor: number;
   requiredMonthlyMinor: number | null;
@@ -89,7 +93,7 @@ export interface InvestedPoint {
  * saved, progress and status; the pace counts only money added (contributions), since market moves are
  * not something to plan on.
  */
-export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, investedMinor = 0, investedSeries: InvestedPoint[] = [], tax: { taxMinor: number; noCostMinor: number } = { taxMinor: 0, noCostMinor: 0 }): GoalView {
+export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, investedMinor = 0, investedSeries: InvestedPoint[] = [], tax: { taxMinor: number; noCostMinor: number; inflationMinor?: number; noDateMinor?: number } = { taxMinor: 0, noCostMinor: 0 }): GoalView {
   const mine = contribs.filter((c) => c.goal_id === g.id && c.date <= T).sort((a, b) => (a.date < b.date ? -1 : 1));
   const invested = Math.max(0, Math.round(investedMinor));
   const saved = g.start_minor + mine.reduce((s, c) => s + c.amount_minor, 0) + invested;
@@ -132,6 +136,8 @@ export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, inve
     investedMinor: invested,
     taxMinor: Math.min(invested, Math.max(0, Math.round(tax.taxMinor))),
     noCostMinor: Math.max(0, Math.round(tax.noCostMinor)),
+    inflationMinor: Math.max(0, Math.round(tax.inflationMinor ?? 0)),
+    noDateMinor: Math.max(0, Math.round(tax.noDateMinor ?? 0)),
     progress,
     remainingMinor: remaining,
     requiredMonthlyMinor: required,
