@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { tenantGroup } from './tenant';
 import { tctx } from '../ctx';
-import { body, notFound } from '../http';
+import { HttpError, body, notFound } from '../http';
 import { dateStr, minor, posMinor, text } from '../../shared/schemas/common';
 import { newId, nowIso } from '../lib/crypto';
 import { loadBase } from '../db/sql/facts';
 import { healthBundle } from '../db/sql/health';
+import { percentTaken, type AllocationIn } from '../../shared/domain/holdings';
+import { goalAllocations } from '../../shared/schemas/holdings';
 
 export const goalRoutes = tenantGroup();
 export const healthRoutes = tenantGroup();
@@ -99,6 +101,26 @@ goalRoutes.delete('/:id/contributions/:cid', async (c) => {
        AND start_minor + (SELECT COALESCE(SUM(amount_minor), 0) FROM goal_contributions WHERE household_id = ?1 AND goal_id = ?2) < target_minor`,
     gid,
   );
+  return c.json({ ok: true });
+});
+
+/**
+ * Replaces the investments that fund one goal (D-R38). A holding's shares across all goals may add up
+ * to 100 % at most.
+ */
+goalRoutes.put('/:id/allocations', async (c) => {
+  const b = await body(c, goalAllocations);
+  const { db } = tctx(c);
+  const gid = c.req.param('id');
+  if (!(await db.owns('goals', gid))) throw notFound();
+  await db.assertOwned({ holdings: b.parts.map((p) => p.holdingId) });
+  if (new Set(b.parts.map((p) => p.holdingId)).size !== b.parts.length) throw new HttpError(400, 'duplicate', 'One part per holding');
+  const all = await db.all<AllocationIn>('SELECT goal_id, holding_id, percent_bp, amount_minor FROM goal_allocations WHERE household_id = ?1');
+  for (const p of b.parts) if (p.percentBp !== undefined && percentTaken(all, p.holdingId, gid) + p.percentBp > 10000) throw new HttpError(400, 'over_allocated', 'More than 100 %');
+  await db.batch([
+    db.stmt('DELETE FROM goal_allocations WHERE household_id = ?1 AND goal_id = ?2', gid),
+    ...b.parts.map((p) => db.insertStmt('goal_allocations', { id: newId(), goal_id: gid, holding_id: p.holdingId, percent_bp: p.percentBp ?? null, amount_minor: p.amountMinor ?? null, created_at: nowIso() })),
+  ]);
   return c.json({ ok: true });
 });
 

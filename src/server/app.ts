@@ -19,6 +19,7 @@ import { dashboardRoutes } from './routes/dashboard';
 import { reviewRoutes } from './routes/reviews';
 import { aiRoutes } from './routes/ai';
 import { goalRoutes, healthRoutes } from './routes/goals';
+import { holdingRoutes } from './routes/holdings';
 import { forecastRoutes, plannedRoutes, recurringRoutes, upcomingRoutes } from './routes/recurring';
 import { reminderRoutes } from './routes/reminders';
 import { hookRoutes } from './routes/hooks';
@@ -41,6 +42,7 @@ export const TENANT_GROUPS = {
   '/api/forecast': forecastRoutes,
   '/api/upcoming': upcomingRoutes,
   '/api/goals': goalRoutes,
+  '/api/holdings': holdingRoutes,
   '/api/health-score': healthRoutes,
   '/api/dashboard': dashboardRoutes,
   '/api/reviews': reviewRoutes,

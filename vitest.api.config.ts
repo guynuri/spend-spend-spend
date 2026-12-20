@@ -15,6 +15,7 @@ export default defineConfig(async () => {
             BOOTSTRAP_TOKEN: 'test-bootstrap-token',
             AI_PROVIDER: 'mock',
             SHORTCUT_CHECK: 'skip',
+            PRICE_PROVIDER: 'mock',
           },
         },
       }),

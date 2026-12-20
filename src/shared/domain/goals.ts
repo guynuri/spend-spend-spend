@@ -22,7 +22,10 @@ export interface GoalView {
   id: string;
   name: string;
   targetMinor: number;
+  /** Cash put aside (start + contributions) plus investments set aside for the goal. */
   savedMinor: number;
+  /** The investments' part of savedMinor, at their latest value (D-R38). */
+  investedMinor: number;
   progress: number;
   remainingMinor: number;
   requiredMonthlyMinor: number | null;
@@ -39,9 +42,15 @@ export interface GoalView {
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
-export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr): GoalView {
+/**
+ * `investedMinor`: what the holdings set aside for this goal are worth at T (D-R38). It counts toward
+ * saved, progress and status; the pace counts only money added (contributions), since market moves are
+ * not something to plan on.
+ */
+export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr, investedMinor = 0): GoalView {
   const mine = contribs.filter((c) => c.goal_id === g.id && c.date <= T).sort((a, b) => (a.date < b.date ? -1 : 1));
-  const saved = g.start_minor + mine.reduce((s, c) => s + c.amount_minor, 0);
+  const invested = Math.max(0, Math.round(investedMinor));
+  const saved = g.start_minor + mine.reduce((s, c) => s + c.amount_minor, 0) + invested;
   const progress = g.target_minor > 0 ? clamp(saved / g.target_minor, 0, 1) : 1;
   const remaining = Math.max(0, g.target_minor - saved);
   let required: number | null = null;
@@ -70,11 +79,14 @@ export function goalView(g: GoalIn, contribs: ContributionIn[], T: DateStr): Goa
     run += c.amount_minor;
     for (const p of [25, 50, 75, 100] as const) if (g.target_minor > 0 && run >= (g.target_minor * p) / 100) cross(p, c.date);
   }
+  // a threshold reached only with the investments counts as reached by T
+  if (invested > 0) for (const p of [25, 50, 75, 100] as const) if (g.target_minor > 0 && saved >= (g.target_minor * p) / 100) cross(p, T);
   return {
     id: g.id,
     name: g.name,
     targetMinor: g.target_minor,
     savedMinor: saved,
+    investedMinor: invested,
     progress,
     remainingMinor: remaining,
     requiredMonthlyMinor: required,

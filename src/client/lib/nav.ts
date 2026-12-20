@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Tags, CalendarClock, ChartLine, ClipboardCheck, Home, Landmark, LayoutGrid, PiggyBank, Repeat, Settings, Shield, Target, TrendingUp, Upload, Users, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Tags, CalendarClock, ChartCandlestick, ChartLine, ClipboardCheck, Home, Landmark, LayoutGrid, PiggyBank, Repeat, Settings, Shield, Target, TrendingUp, Upload, Users, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   to: string;
@@ -17,6 +17,7 @@ export const ALL_PAGES: NavItem[] = [
   { to: '/forecast', key: 'nav.forecast', icon: ChartLine, testId: 'nav-forecast' },
   { to: '/recurring', key: 'nav.recurring', icon: Repeat, testId: 'nav-recurring' },
   { to: '/accounts', key: 'nav.accounts', icon: Landmark, testId: 'nav-accounts' },
+  { to: '/investments', key: 'nav.investments', icon: ChartCandlestick, testId: 'nav-investments' },
   { to: '/categories', key: 'nav.categories', icon: Tags, testId: 'nav-categories' },
   { to: '/goals', key: 'nav.goals', icon: Target, testId: 'nav-goals' },
   { to: '/trends', key: 'nav.trends', icon: TrendingUp, testId: 'nav-trends' },
@@ -33,7 +34,7 @@ export const ALL_PAGES: NavItem[] = [
 export const SECTIONS: { hub: string; key: string; pages: { to: string; key: string }[] }[] = [
   { hub: '/upcoming', key: 'nav.plan', pages: [{ to: '/upcoming', key: 'nav.upcomingTab' }, { to: '/forecast', key: 'nav.forecast' }, { to: '/recurring', key: 'nav.recurring' }] },
   { hub: '/trends', key: 'nav.insights', pages: [{ to: '/trends', key: 'nav.trends' }, { to: '/review', key: 'nav.review' }] },
-  { hub: '/accounts', key: 'nav.accounts', pages: [{ to: '/accounts', key: 'nav.accounts' }, { to: '/import', key: 'nav.import' }] },
+  { hub: '/accounts', key: 'nav.accounts', pages: [{ to: '/accounts', key: 'nav.accounts' }, { to: '/investments', key: 'nav.investments' }, { to: '/import', key: 'nav.import' }] },
   { hub: '/settings', key: 'nav.settings', pages: [{ to: '/settings', key: 'nav.settings' }, { to: '/household', key: 'nav.household' }] },
 ];
 /** The section a path belongs to, if any. */

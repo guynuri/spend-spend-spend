@@ -2,6 +2,7 @@ import { addMonths, minDate, monthRange, type MonthStr } from '../../../shared/d
 import { lastCompleteMonths, mean } from '../../../shared/domain/common';
 import { GENERAL_ID, monthlyBudgetLines, type BudgetCategoryIn, type BudgetMode, type BudgetRow } from '../../../shared/domain/budget';
 import { goalView, goalsSummary, type ContributionIn, type GoalIn, type GoalView } from '../../../shared/domain/goals';
+import { investedByGoal, splitHoldings, valuesAt, type AllocationIn } from '../../../shared/domain/holdings';
 import { computeHealth, recommendations, type HealthInput, type HealthResult, type Recommendation } from '../../../shared/domain/health';
 import type { TenantDb } from '../tenant';
 import { occasionalByMonthStmt, pnlByMonthStmt, spentByCategoryStmt, toMonthMap, toPnlMap, toSpentMaps, type BaseFacts } from './facts';
@@ -45,7 +46,7 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
   const from = addMonths(months[0]!, -2);
   const { cal } = base;
   const ends = months.map((m) => minDate(cal.end(m), base.today));
-  const [pnl, debt, liquid, budgets, spent, goals, contribs, liquidCount, general, cats, occasional] = await q.batch([
+  const [pnl, debt, liquid, budgets, spent, goals, contribs, liquidCount, general, cats, occasional, allocs, hvals] = await q.batch([
     pnlByMonthStmt(q, cal, from, toMonth),
     q.stmt(
       `SELECT ${cal.sql('l.date')} AS m, -SUM(l.amount_minor) AS debt FROM v_lines l JOIN categories c ON c.id = l.category_id AND c.household_id = ?1
@@ -63,6 +64,8 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
     q.stmt("SELECT id, name, grp, archived, budget_mode FROM categories WHERE household_id = ?1 AND kind = 'expense' AND parent_id IS NULL"),
     // occasional spending is spread over 12 months, so a month back to 11 months before the window
     occasionalByMonthStmt(q, cal, addMonths(from, -11), toMonth),
+    q.stmt('SELECT goal_id, holding_id, percent_bp, amount_minor FROM goal_allocations WHERE household_id = ?1'),
+    q.stmt('SELECT holding_id, date, value_minor FROM holding_values WHERE household_id = ?1'),
   ]);
   const p = toPnlMap(pnl);
   const debtMap = new Map((debt!.results as { m: string; debt: number }[]).map((r) => [r.m, r.debt]));
@@ -85,6 +88,12 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
   };
   const gs = goals!.results as unknown as GoalIn[];
   const cs = contribs!.results as unknown as ContributionIn[];
+  // investments set aside for goals, valued at a date (D-R38)
+  const rank = new Map(gs.map((g, i) => [g.id, i]));
+  // an archived goal no longer holds anything back
+  const al = (allocs!.results as unknown as AllocationIn[]).filter((a) => rank.has(a.goal_id));
+  const history = hvals!.results as unknown as { holding_id: string; date: string; value_minor: number }[];
+  const investedAt = (d: string) => (al.length ? investedByGoal(splitHoldings(valuesAt(history, d), al, rank).parts) : new Map<string, number>());
   const out: HealthMonth[] = months.map((m, i) => {
     const window = [addMonths(m, -2), addMonths(m, -1), m].filter((x) => base.complete.includes(x));
     const income = window.reduce((s, x) => s + (p.get(x)?.income ?? 0), 0);
@@ -102,7 +111,8 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
       else over += l.spent - l.limit;
     }
     const asOfEnd = ends[i]!;
-    const views = gs.filter((g) => g.start_date <= asOfEnd).map((g) => goalView(g, cs, asOfEnd));
+    const inv = investedAt(asOfEnd);
+    const views = gs.filter((g) => g.start_date <= asOfEnd).map((g) => goalView(g, cs, asOfEnd, inv.get(g.id) ?? 0));
     const dated = views.filter((v) => v.targetDate);
     const input: HealthInput = {
       income,
@@ -121,7 +131,8 @@ export async function healthBundle(q: TenantDb, base: BaseFacts, toMonth: MonthS
   });
   const current = out[out.length - 1]!;
   const prev = out[out.length - 2];
-  const goalViews = gs.map((g) => goalView(g, cs, base.today));
+  const invNow = investedAt(base.today);
+  const goalViews = gs.map((g) => goalView(g, cs, base.today, invNow.get(g.id) ?? 0));
   const surplus = mean(lastCompleteMonths(base.complete, 3).map((m) => (p.get(m)?.income ?? 0) - smoothedExpenses(m)));
   return {
     months: out,

@@ -14,6 +14,8 @@ export interface AppEnv {
   RATE_LIMIT_AUTH?: string;
   /** 'skip' turns off the iCloud shortcut check (tests and local e2e have no iCloud). */
   SHORTCUT_CHECK?: string;
+  /** Market prices for holdings (D-R38): 'yahoo' (default), 'mock' (tests, local e2e) or 'off'. */
+  PRICE_PROVIDER?: string;
   BOOTSTRAP_TOKEN?: string;
   AI_API_KEY?: string;
   RESEND_API_KEY?: string;

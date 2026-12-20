@@ -20,6 +20,7 @@ import { formatPercent, type Locale } from '../../../shared/money';
 import type { ForecastView } from '../../../shared/domain/forecast';
 import type { BudgetView } from '../../../shared/domain/budget';
 import type { GoalView, GoalsSummary } from '../../../shared/domain/goals';
+import { InvestmentsWidget } from '../investments/InvestmentsWidget';
 import type { Insight } from '../../../shared/domain/insights';
 import { ForecastChart, ForecastExplain } from '../forecast/ForecastCard';
 import { HealthCard, type HealthData } from '../health/HealthCard';
@@ -305,6 +306,7 @@ export function Component() {
     upcoming: () => <ComingUp events={d.upcoming} />,
     forecast: () => <ForecastSummary f={d.forecast} />,
     goals: () => <GoalsMini goals={d.goals} />,
+    investments: () => <InvestmentsWidget />,
     health: () => <HealthCard data={d.health} />,
     usual: () => <UsualMonthCard u={d.usual} month={d.month} current={isCurrent} />,
     budgets: () => <BudgetsWidget />,

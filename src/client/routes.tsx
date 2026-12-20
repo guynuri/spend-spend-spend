@@ -23,6 +23,7 @@ export const router = createBrowserRouter([
           { path: 'forecast', lazy: () => import('./features/forecast/page') },
           { path: 'recurring', lazy: () => import('./features/recurring/page') },
           { path: 'accounts', lazy: () => import('./features/accounts/page') },
+          { path: 'investments', lazy: () => import('./features/investments/page') },
           { path: 'categories', lazy: () => import('./features/categories/page') },
           { path: 'goals', lazy: () => import('./features/goals/page') },
           { path: 'trends', lazy: () => import('./features/trends/page') },
