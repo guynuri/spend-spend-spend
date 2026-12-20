@@ -57,20 +57,23 @@ export interface Lot {
 /**
  * The part of the gain that is only inflation: each purchase's cost times the rise of the known index from
  * its date to `today` (no rise, nothing). Purchases without a date add nothing, so their gain is taxed in
- * full. `dated` is the cost of the purchases that have a date.
+ * full. `dated` is the cost of the purchases that have a date; `noIndex` the part of it whose index is not
+ * loaded (no inflation taken off).
  */
-export function inflationAmount(lots: Lot[], cpi: Map<MonthStr, number>, today: DateStr): { inflationMinor: number; datedMinor: number } {
+export function inflationAmount(lots: Lot[], cpi: Map<MonthStr, number>, today: DateStr): { inflationMinor: number; datedMinor: number; noIndexMinor: number } {
   const now = knownIndex(cpi, today);
   let inflation = 0;
   let dated = 0;
+  let noIndex = 0;
   for (const l of lots) {
     if (!l.date || l.costMinor <= 0) continue;
-    const then = knownIndex(cpi, l.date);
-    if (now === null || then === null) continue;
     dated += l.costMinor;
-    inflation += l.costMinor * Math.max(0, now / then - 1);
+    const then = knownIndex(cpi, l.date);
+    // dated, but the index for it is not loaded (not fetched yet, or before 2000)
+    if (now === null || then === null) noIndex += l.costMinor;
+    else inflation += l.costMinor * Math.max(0, now / then - 1);
   }
-  return { inflationMinor: Math.round(inflation), datedMinor: dated };
+  return { inflationMinor: Math.round(inflation), datedMinor: dated, noIndexMinor: noIndex };
 }
 
 export interface LotChanges {

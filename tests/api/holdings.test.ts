@@ -162,5 +162,15 @@ describe('inflation: purchases follow the monthly files; tax on the real gain (D
     const infl = Math.min(5_000_00, Math.round(41_000_00 * rise(bought) + 9_000_00 * rise(month2)));
     expect(h.tax).toMatchObject({ inflationMinor: infl, taxMinor: Math.round((5_000_00 - infl) * 0.25), undatedMinor: 0, shekel: true });
     expect((await goal()).taxMinor).toBe(h.tax!.taxMinor);
+
+    // review fixes (PR #38): sold, then back in a file without a cost — no stale cost without purchases
+    await json('POST', '/api/holdings/import', { cookie, body: { accountId: acc, asOf: today, removeMissing: true, rows: [{ ...row, securityKey: 'OTHER', securityId: 'OTHER', name: 'Other', quantity: 1, valueMinor: 1_00 }] } });
+    await json('POST', '/api/holdings/import', { cookie, body: { accountId: acc, asOf: today, removeMissing: false, rows: [{ ...row, quantity: 10, valueMinor: 1_000_00 }] } });
+    h = (await json<HoldingsResponse>('GET', '/api/holdings', { cookie })).body.holdings.find((x) => x.securityKey === '5130919')!;
+    expect(h).toMatchObject({ costMinor: null, lots: [], tax: null });
+    // a cost given for the first time is not a purchase on the file's date
+    await json('POST', '/api/holdings/import', { cookie, body: { accountId: acc, asOf: today, removeMissing: false, rows: [{ ...row, quantity: 10, valueMinor: 1_000_00, costMinor: 900_00 }] } });
+    h = (await json<HoldingsResponse>('GET', '/api/holdings', { cookie })).body.holdings.find((x) => x.securityKey === '5130919')!;
+    expect(h.lots).toEqual([expect.objectContaining({ date: null, costMinor: 900_00 })]);
   });
 });

@@ -101,7 +101,7 @@ export interface HoldingView {
   /** Its purchases, oldest first (D-R40). */
   lots: { id: string; date: string | null; quantity: number | null; costMinor: number }[];
   /** Tax if all of it were sold today; null when the cost is not known. */
-  tax: { taxMinor: number; inflationMinor: number; undatedMinor: number; shekel: boolean } | null;
+  tax: { taxMinor: number; inflationMinor: number; undatedMinor: number; noIndexMinor: number; shekel: boolean } | null;
 }
 
 export interface HoldingsResponse {

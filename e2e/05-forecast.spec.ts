@@ -61,14 +61,15 @@ test('card charge override changes the forecast; explain rows add up to the figu
   await page.goto('/upcoming');
   const card = page.getByTestId('upcoming-item').filter({ hasText: 'Isracard E2E' }).first();
   await card.click();
-  const amount = Math.abs(before.amountMinor) / 100 + 1234;
-  await page.getByTestId('occurrence-amount').fill(String(amount));
+  // in agorot, so a charge with agorot compares exactly
+  const newMinor = Math.abs(before.amountMinor) + 123400;
+  await page.getByTestId('occurrence-amount').fill((newMinor / 100).toFixed(2));
   await page.getByTestId('occurrence-save').click();
   await expect(page.getByTestId('occurrence-sheet')).toBeHidden();
   await expect(page.getByTestId('upcoming-item').filter({ hasText: 'Isracard E2E' }).first()).toContainText(/Your amount/);
   const edited = await next();
   expect(edited.overridden).toBe(true);
-  expect(edited.amountMinor).toBe(-amount * 100);
+  expect(edited.amountMinor).toBe(-newMinor);
   expect(edited.balanceAfter).toBe(before.balanceAfter - 123400);
   await page.goto('/forecast');
   const after = await eom(page);

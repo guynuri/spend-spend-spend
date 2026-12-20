@@ -281,7 +281,10 @@ export function Component() {
   const afterTax = hasInvested && taxMode === 'after';
   const visible = afterTax ? all.map((g) => netOfTax(g, today)) : all;
   const totalSaved = visible.reduce((s, g) => s + g.savedMinor, 0);
-  const behind = visible.filter((g) => g.status === 'behind').length;
+  // the summary follows the view: after tax, a goal reached only before tax is still open (D-R39)
+  const open = visible.filter((g) => g.status !== 'completed');
+  const behind = open.filter((g) => g.status === 'behind').length;
+  const committedMinor = afterTax ? open.reduce((s, g) => s + (g.requiredMonthlyMinor ?? 0), 0) : summary.committedMonthlyMinor;
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -303,9 +306,9 @@ export function Component() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <Money minor={totalSaved} decimals={0} className="text-xl font-bold" /> / <Money minor={summary.totalTargetMinor} decimals={0} className="text-muted" />
-                <p className="text-xs text-muted">{t('goals.summary', { active: summary.activeCount, behind })}</p>
+                <p className="text-xs text-muted">{t('goals.summary', { active: afterTax ? open.length : summary.activeCount, behind })}</p>
               </div>
-              <ExplainSheet title={t('goals.title')} formula={t('goals.explain')} rows={[{ label: t('goals.allocation'), value: <Money minor={summary.committedMonthlyMinor} /> }]} testId="explain-goals">
+              <ExplainSheet title={t('goals.title')} formula={t('goals.explain')} rows={[{ label: t('goals.allocation'), value: <Money minor={committedMinor} /> }]} testId="explain-goals">
                 {hasInvested && (
                   <section className="mt-4 border-t border-border pt-3" data-testid="explain-tax">
                     <h3 className="font-semibold">{t('invest.tax.explainTitle')}</h3>
@@ -340,7 +343,7 @@ export function Component() {
               </div>
             )}
             <p className="mt-2 text-sm">
-              {t('goals.allocation')}: {summary.noSurplus ? t('goals.noSurplus') : t('goals.allocationLine', pf({ committedMinor: summary.committedMonthlyMinor, surplusMinor: summary.surplusMinor }))}
+              {t('goals.allocation')}: {summary.noSurplus ? t('goals.noSurplus') : t('goals.allocationLine', pf({ committedMinor, surplusMinor: summary.surplusMinor }))}
             </p>
           </Card>
           <div className="grid gap-3 md:grid-cols-2">

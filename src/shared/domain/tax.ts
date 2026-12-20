@@ -55,18 +55,20 @@ export interface HoldingTax {
   inflationMinor: number;
   /** Cost of shekel purchases without a date, whose inflation is not taken off. */
   undatedMinor: number;
+  /** Cost of dated purchases whose price index is not loaded yet (no inflation taken off for now). */
+  noIndexMinor: number;
 }
 
 /** Tax if the whole holding were sold at its current value, on its real gain. */
 export function holdingTax(h: TaxHolding, cpi: Map<MonthStr, number>, today: DateStr): HoldingTax {
   const rate = GAIN_TAX_RATE[h.kind] ?? GAIN_TAX_RATE.other;
-  if (rate === 0) return { taxMinor: 0, known: true, inflationMinor: 0, undatedMinor: 0 };
-  if (h.costMinor === null) return { taxMinor: 0, known: false, inflationMinor: 0, undatedMinor: 0 };
+  if (rate === 0) return { taxMinor: 0, known: true, inflationMinor: 0, undatedMinor: 0, noIndexMinor: 0 };
+  if (h.costMinor === null) return { taxMinor: 0, known: false, inflationMinor: 0, undatedMinor: 0, noIndexMinor: 0 };
   const gain = Math.max(0, h.valueMinor - h.costMinor);
-  if (!isShekel(h.currency)) return { taxMinor: Math.round(gain * rate), known: true, inflationMinor: 0, undatedMinor: 0 };
-  const { inflationMinor, datedMinor } = inflationAmount(h.lots, cpi, today);
+  if (!isShekel(h.currency)) return { taxMinor: Math.round(gain * rate), known: true, inflationMinor: 0, undatedMinor: 0, noIndexMinor: 0 };
+  const { inflationMinor, datedMinor, noIndexMinor } = inflationAmount(h.lots, cpi, today);
   const inflation = Math.min(gain, inflationMinor);
-  return { taxMinor: Math.round((gain - inflation) * rate), known: true, inflationMinor: inflation, undatedMinor: Math.max(0, h.costMinor - datedMinor) };
+  return { taxMinor: Math.round((gain - inflation) * rate), known: true, inflationMinor: inflation, undatedMinor: Math.max(0, h.costMinor - datedMinor), noIndexMinor };
 }
 
 export interface GoalTax {

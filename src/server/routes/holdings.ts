@@ -155,7 +155,7 @@ holdingRoutes.get('/', async (c) => {
       lots: (lots.get(h.id) ?? []).map((l) => ({ id: l.id, date: l.date, quantity: l.quantity, costMinor: l.costMinor })),
       tax: (() => {
         const t = holdingTax({ id: h.id, kind: h.kind, valueMinor: h.value_minor, costMinor: h.cost_minor, currency: h.currency, lots: lots.get(h.id) ?? [] }, cpi, today);
-        return t.known ? { taxMinor: t.taxMinor, inflationMinor: t.inflationMinor, undatedMinor: t.undatedMinor, shekel: isShekel(h.currency) } : null;
+        return t.known ? { taxMinor: t.taxMinor, inflationMinor: t.inflationMinor, undatedMinor: t.undatedMinor, noIndexMinor: t.noIndexMinor, shekel: isShekel(h.currency) } : null;
       })(),
     };
   });
@@ -344,11 +344,14 @@ holdingRoutes.post('/import', async (c) => {
     if (h.as_of > b.asOf) continue; // a newer value (or a newer "sold") is already in
     // a sold holding bought again starts its purchases afresh
     if (h.archived === 1) stmts.push(db.stmt('DELETE FROM holding_lots WHERE household_id = ?1 AND holding_id = ?2', h.id));
-    if (r.costMinor !== undefined && r.costMinor !== null)
-      stmts.push(...lotStmts(db, h.id, h.archived === 1 ? [] : (lots.get(h.id) ?? []), r.costMinor, h.archived === 1 ? r.quantity : r.quantity - h.quantity, h.archived === 1 ? newDate : b.asOf));
+    if (r.costMinor !== undefined && r.costMinor !== null) {
+      // a cost given for the first time is what was paid before, on dates the file does not give
+      const date = h.archived === 1 ? newDate : h.cost_minor === null ? null : b.asOf;
+      stmts.push(...lotStmts(db, h.id, h.archived === 1 ? [] : (lots.get(h.id) ?? []), r.costMinor, h.archived === 1 ? r.quantity : r.quantity - h.quantity, date));
+    }
     stmts.push(
       db.stmt(
-        `UPDATE holdings SET name = ?3, quantity = ?4, price = ?5, currency = ?6, value_minor = ?7, cost_minor = COALESCE(?8, cost_minor),
+        `UPDATE holdings SET name = ?3, quantity = ?4, price = ?5, currency = ?6, value_minor = ?7, cost_minor = CASE WHEN ?10 = 1 THEN ?8 ELSE COALESCE(?8, cost_minor) END,
            as_of = ?9, source = 'file', archived = 0 WHERE household_id = ?1 AND id = ?2`,
         h.id,
         r.name,
@@ -358,6 +361,8 @@ holdingRoutes.post('/import', async (c) => {
         r.valueMinor,
         r.costMinor ?? null,
         b.asOf,
+        // bought again: the old cost went with the sale, so a file without a cost leaves none
+        h.archived,
       ),
     );
     updated++;

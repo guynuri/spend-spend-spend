@@ -77,6 +77,11 @@ describe('tax on the real gain (D-R40)', () => {
     expect(fund('ILA', '2023-06-20').taxMinor).toBe(r.taxMinor);
   });
 
+  it('a dated purchase whose index is not loaded is not "undated" (PR #38 review)', () => {
+    const r = holdingTax({ id: 'f', kind: 'fund', valueMinor: 120_000_00, costMinor: 100_000_00, currency: 'ILS', lots: [{ id: 'l', date: '2023-06-20', quantity: null, costMinor: 100_000_00 }] }, new Map(), T);
+    expect(r).toMatchObject({ taxMinor: 5_000_00, inflationMinor: 0, undatedMinor: 0, noIndexMinor: 100_000_00 });
+  });
+
   it('no date, or a foreign currency: the whole gain', () => {
     expect(fund('ILS', null)).toMatchObject({ taxMinor: 5_000_00, inflationMinor: 0, undatedMinor: 100_000_00 });
     expect(fund('USD', '2023-06-20')).toMatchObject({ taxMinor: 5_000_00, inflationMinor: 0 });
