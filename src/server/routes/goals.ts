@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { tenantGroup } from './tenant';
 import { tctx } from '../ctx';
-import { body, notFound } from '../http';
+import { HttpError, body, notFound } from '../http';
 import { dateStr, minor, posMinor, text } from '../../shared/schemas/common';
 import { newId, nowIso } from '../lib/crypto';
 import { loadBase } from '../db/sql/facts';
 import { healthBundle } from '../db/sql/health';
+import { percentTaken, type AllocationIn } from '../../shared/domain/holdings';
+import { goalAllocations } from '../../shared/schemas/holdings';
 
 export const goalRoutes = tenantGroup();
 export const healthRoutes = tenantGroup();
@@ -99,6 +101,32 @@ goalRoutes.delete('/:id/contributions/:cid', async (c) => {
        AND start_minor + (SELECT COALESCE(SUM(amount_minor), 0) FROM goal_contributions WHERE household_id = ?1 AND goal_id = ?2) < target_minor`,
     gid,
   );
+  return c.json({ ok: true });
+});
+
+/**
+ * Replaces the investments that fund one goal (D-R38). A holding's shares across all goals may add up
+ * to 100 % at most.
+ */
+goalRoutes.put('/:id/allocations', async (c) => {
+  const b = await body(c, goalAllocations);
+  const { db } = tctx(c);
+  const gid = c.req.param('id');
+  if (!(await db.owns('goals', gid))) throw notFound();
+  await db.assertOwned({ holdings: b.parts.map((p) => p.holdingId) });
+  if (new Set(b.parts.map((p) => p.holdingId)).size !== b.parts.length) throw new HttpError(400, 'duplicate', 'One part per holding');
+  if (b.parts.length && (await db.first('SELECT 1 FROM holdings WHERE household_id = ?1 AND archived = 1 AND id IN (SELECT value FROM json_each(?2))', JSON.stringify(b.parts.map((p) => p.holdingId)))))
+    throw new HttpError(400, 'holding_sold', 'Sold holding');
+  // archived goals hold nothing back (as on the Investments page), so their shares leave room
+  const all = await db.all<AllocationIn>(
+    "SELECT goal_id, holding_id, percent_bp, amount_minor FROM goal_allocations WHERE household_id = ?1 AND goal_id IN (SELECT id FROM goals WHERE household_id = ?1 AND status <> 'archived')",
+  );
+  for (const p of b.parts) if (p.percentBp !== undefined && percentTaken(all, p.holdingId, gid) + p.percentBp > 10000) throw new HttpError(400, 'over_allocated', 'More than 100 %');
+  await db.batch([
+    // parts on sold (archived) holdings are not shown in the editor; they stay for when the security returns
+    db.stmt('DELETE FROM goal_allocations WHERE household_id = ?1 AND goal_id = ?2 AND holding_id IN (SELECT id FROM holdings WHERE household_id = ?1 AND archived = 0)', gid),
+    ...b.parts.map((p) => db.insertStmt('goal_allocations', { id: newId(), goal_id: gid, holding_id: p.holdingId, percent_bp: p.percentBp ?? null, amount_minor: p.amountMinor ?? null, created_at: nowIso() })),
+  ]);
   return c.json({ ok: true });
 });
 

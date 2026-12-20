@@ -612,3 +612,34 @@ Format: date · milestone · what · why · alternatives rejected.
 - **One way to add:** the planned one-off item sheet (Forecast, Upcoming) uses the quick-add layout too (amount
   first, the category grid), from shared parts in `ledger/QuickParts.tsx`. Its date and account stay in view,
   since a planned item is about when.
+
+## D-R38 · 2026-12-20 · Investments: holdings from the broker's file, set aside for goals
+- **No broker connection** (PLAN §20 "Dropped" still holds): the stocks account is an `investment` account
+  (D-R17) whose **holdings** come from the broker's holdings export (תיק / יתרות, Excel or CSV), read in
+  the browser like a bank file (`shared/import/holdings.ts`). The header row is found by Hebrew/English
+  synonyms (name / security number, units, price, value — the shekel value column wins — cost), so most
+  Israeli brokers and bank trading sites work without a per-broker parser; total rows are skipped; a
+  value missing from the file is units × price and flagged. A unit cost ("שער עלות") is not multiplied
+  out (often in agorot). Holdings can also be added and edited by hand.
+- **Import** upserts by security key per account; an older file never overwrites a newer value; with
+  "I sold these", holdings missing from the file are archived at value 0 (their goal parts stay and come
+  back if the security returns). Every value change writes `holding_values` (one per day) and a
+  `manual` balance snapshot of the account = Σ holdings, so accounts, liquid funds and net worth follow.
+- **Market prices (optional):** a holding with a market symbol (QQQ, TEVA.TA) gets value = units ×
+  price once a day (on opening Investments, or the Prices button), via public quotes only
+  (`server/lib/prices.ts`, Yahoo chart endpoint; ILA → /100, other currencies via <CUR>ILS=X).
+  `PRICE_PROVIDER=mock` in tests/e2e, `off` to disable. Not verified against the live endpoint from the
+  build session (host not reachable); on failure values simply stay as they were.
+- **Set aside for goals** (`goal_allocations`): a part of a holding is either a **share** (basis points
+  of its value that day — "30 % of Nasdaq for the car" moves with the market) or a **fixed amount**.
+  Shares are taken first (Σ ≤ 100 % per holding, enforced on both edit paths), fixed amounts come out of
+  what is left by goal priority, and a fixed amount the holding cannot cover shows "not enough". The rest
+  is "free". Editable from the holding (split between goals) or from the goal (funded by holdings).
+  An archived goal's parts no longer hold anything back.
+- **Goals:** saved = start + contributions + investments set aside (valued at the date, from
+  `holding_values`, so health-score history uses past values). Status and progress include them; the
+  **pace counts only money added**, since market moves are not something to plan on. A milestone reached
+  only through investments is dated the day it is seen.
+- UI: Investments page (Accounts section tab), holding sheet (split / details), "Fund from investments"
+  on each goal with a two-part progress bar (cash / investments), Home widget `investments` (in the
+  default layout; users with a saved layout add it from "Customize Home").

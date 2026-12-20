@@ -3,11 +3,11 @@
  * choice is saved on the user's profile (users.home_widgets), so it follows them to every device and
  * survives removing the app from a phone.
  */
-export const HOME_WIDGETS = ['hero', 'owed', 'donut', 'who', 'attention', 'upcoming', 'forecast', 'goals', 'health', 'usual', 'budgets', 'recent'] as const;
+export const HOME_WIDGETS = ['hero', 'owed', 'donut', 'who', 'attention', 'upcoming', 'forecast', 'goals', 'investments', 'health', 'usual', 'budgets', 'recent'] as const;
 export type HomeWidgetId = (typeof HOME_WIDGETS)[number];
 
 /** What Home shows until the user changes it. */
-export const DEFAULT_HOME: HomeWidgetId[] = ['hero', 'owed', 'donut', 'who', 'attention', 'upcoming', 'forecast', 'goals', 'health'];
+export const DEFAULT_HOME: HomeWidgetId[] = ['hero', 'owed', 'donut', 'who', 'attention', 'upcoming', 'forecast', 'goals', 'investments', 'health'];
 
 const known = new Set<string>(HOME_WIDGETS);
 

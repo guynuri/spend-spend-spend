@@ -1,11 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { Bell, CalendarClock, ChartColumn, ChartLine, ChartPie, Check, CircleMinus, CirclePlus, Handshake, HeartPulse, PiggyBank, ReceiptText, RotateCcw, Target, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { Bell, CalendarClock, ChartCandlestick, ChartColumn, ChartLine, ChartPie, Check, CircleMinus, CirclePlus, Handshake, HeartPulse, PiggyBank, ReceiptText, RotateCcw, Target, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { Button, Card, CardTitle } from '../../components/ui';
 import { SortableList } from '../../components/SortableList';
 import { hiddenWidgets, moveItem, type HomeWidgetId } from '../../../shared/home';
 
 export const WIDGET_ICON: Record<HomeWidgetId, LucideIcon> = {
   hero: Wallet,
+  investments: ChartCandlestick,
   owed: Handshake,
   donut: ChartPie,
   who: Users,

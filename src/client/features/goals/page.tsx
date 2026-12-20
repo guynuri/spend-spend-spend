@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Flag, Plus, Target } from 'lucide-react';
+import { ChartCandlestick, Flag, Plus, Target } from 'lucide-react';
 import { del, get, patch, post } from '../../api';
 import { Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, ProgressBar, Spinner, type Tone } from '../../components/ui';
 import { Sheet } from '../../components/Sheet';
@@ -14,8 +14,10 @@ import { useParamFormatter } from '../../lib/format';
 import { useCanWrite, useMe } from '../../lib/session';
 import { minorToInput, parseMoneyInput } from '../../../shared/money';
 import type { GoalStatus, GoalView, GoalsSummary } from '../../../shared/domain/goals';
+import { GoalFunding } from '../investments/GoalFunding';
+import { HOLDINGS_DEPENDENT } from '../investments/shared';
 
-const KEYS = [['goals'], ['dashboard'], ['health']];
+const KEYS = HOLDINGS_DEPENDENT;
 const TONE: Record<GoalStatus, Tone> = { completed: 'good', on_track: 'good', behind: 'warn', no_deadline: 'neutral' };
 interface Contribution {
   id: string;
@@ -98,7 +100,20 @@ function ContributeForm({ goal, onDone }: { goal: GoalView; onDone: () => void }
   );
 }
 
-export function GoalCard({ g, onEdit, onContribute }: { g: GoalView; onEdit?: () => void; onContribute?: () => void }) {
+/** Progress in two parts: cash put aside, then investments set aside for the goal (D-R38). */
+function FundedBar({ g }: { g: GoalView }) {
+  const t = g.targetMinor > 0 ? g.targetMinor : 1;
+  const cash = Math.min(1, Math.max(0, (g.savedMinor - g.investedMinor) / t));
+  const inv = Math.min(1 - cash, g.investedMinor / t);
+  return (
+    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(g.progress * 100)} aria-label={g.name}>
+      <span className={g.status === 'behind' ? 'bg-warn' : 'bg-accent'} style={{ width: `${cash * 100}%` }} />
+      <span className="bg-good" style={{ width: `${inv * 100}%` }} />
+    </div>
+  );
+}
+
+export function GoalCard({ g, onEdit, onContribute, onFund }: { g: GoalView; onEdit?: () => void; onContribute?: () => void; onFund?: () => void }) {
   const { t } = useTranslation();
   const pf = useParamFormatter();
   return (
@@ -121,13 +136,27 @@ export function GoalCard({ g, onEdit, onContribute }: { g: GoalView; onEdit?: ()
         <Badge tone={TONE[g.status]}>{t(`goals.status.${g.status}`)}</Badge>
       </div>
       <div className="relative mt-2">
-        <ProgressBar value={g.progress} tone={g.status === 'behind' ? 'warn' : 'accent'} label={g.name} />
+        {g.investedMinor > 0 ? <FundedBar g={g} /> : <ProgressBar value={g.progress} tone={g.status === 'behind' ? 'warn' : 'accent'} label={g.name} />}
         <div className="pointer-events-none absolute inset-0">
           {[25, 50, 75].map((p) => (
             <span key={p} className="absolute top-0 h-2 w-px bg-surface" style={{ insetInlineStart: `${p}%` }} />
           ))}
         </div>
       </div>
+      {g.investedMinor > 0 && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" data-testid="goal-invested">
+          {g.savedMinor > g.investedMinor && (
+            <span className="inline-flex items-center gap-1">
+              <span className={`inline-block size-2.5 rounded-full ${g.status === 'behind' ? 'bg-warn' : 'bg-accent'}`} aria-hidden />
+              {t('invest.goal.cash')} <Money minor={g.savedMinor - g.investedMinor} decimals={0} />
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block size-2.5 rounded-full bg-good" aria-hidden />
+            {t('invest.goal.invested')} <Money minor={g.investedMinor} decimals={0} />
+          </span>
+        </p>
+      )}
       {g.milestones.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1" data-testid="goal-milestones">
           {g.milestones.map((m) => (
@@ -160,11 +189,21 @@ export function GoalCard({ g, onEdit, onContribute }: { g: GoalView; onEdit?: ()
           {g.projectedFinish && <> · {t('goals.projected', pf({ date: g.projectedFinish }))}</>}
         </p>
       )}
-      {onContribute && g.status !== 'completed' && (
-        <Button size="sm" variant="secondary" className="mt-2" onClick={onContribute} data-testid="goal-contribute">
-          <Plus className="size-4" aria-hidden />
-          {t('goals.contribute')}
-        </Button>
+      {(onContribute || onFund) && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {onContribute && g.status !== 'completed' && (
+            <Button size="sm" variant="secondary" onClick={onContribute} data-testid="goal-contribute">
+              <Plus className="size-4" aria-hidden />
+              {t('goals.contribute')}
+            </Button>
+          )}
+          {onFund && (
+            <Button size="sm" variant="secondary" onClick={onFund} data-testid="goal-fund">
+              <ChartCandlestick className="size-4" aria-hidden />
+              {t('invest.goal.fund')}
+            </Button>
+          )}
+        </div>
       )}
     </Card>
   );
@@ -177,6 +216,7 @@ export function Component() {
   const q = useQuery({ queryKey: ['goals'], queryFn: () => get<{ goals: GoalView[]; summary: GoalsSummary; contributions: Contribution[] }>('/api/goals') });
   const [editing, setEditing] = useState<GoalView | 'new' | null>(null);
   const [contrib, setContrib] = useState<GoalView | null>(null);
+  const [fund, setFund] = useState<GoalView | null>(null);
   if (q.isPending) return <Spinner />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const { goals, summary } = q.data;
@@ -212,7 +252,7 @@ export function Component() {
           </Card>
           <div className="grid gap-3 md:grid-cols-2">
             {visible.map((g) => (
-              <GoalCard key={g.id} g={g} onEdit={canWrite ? () => setEditing(g) : undefined} onContribute={canWrite ? () => setContrib(g) : undefined} />
+              <GoalCard key={g.id} g={g} onEdit={canWrite ? () => setEditing(g) : undefined} onContribute={canWrite ? () => setContrib(g) : undefined} onFund={canWrite ? () => setFund(g) : undefined} />
             ))}
           </div>
         </>
@@ -222,6 +262,9 @@ export function Component() {
       </Sheet>
       <Sheet open={!!contrib} onOpenChange={(o) => !o && setContrib(null)} title={t('goals.contribute')} description={contrib?.name} testId="contribution-sheet">
         {contrib && <ContributeForm goal={contrib} onDone={() => setContrib(null)} />}
+      </Sheet>
+      <Sheet open={!!fund} onOpenChange={(o) => !o && setFund(null)} title={t('invest.goal.fund')} description={fund?.name} testId="goal-fund-sheet">
+        {fund && <GoalFunding goalId={fund.id} onDone={() => setFund(null)} />}
       </Sheet>
     </div>
   );

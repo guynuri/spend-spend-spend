@@ -29,7 +29,8 @@
     "categories": "Categories",
     "plan": "Upcoming & forecast",
     "planTab": "Upcoming",
-    "insights": "Insights"
+    "insights": "Insights",
+    "investments": "Investments"
   },
   "common": {
     "save": "Save",
@@ -235,7 +236,13 @@
     "owed_split_exists": "This purchase is already split — change it in the split editor.",
     "owed_not_purchase": "Only a purchase can be paid back.",
     "shortcut_has_key": "This shortcut has a personal key inside, so anyone with the link could add purchases. Remove the key from the shortcut (use an Import Question instead) and share it again.",
-    "shortcut_unverified": "Couldn’t check this shortcut with iCloud just now, so it wasn’t saved (a shared link must be checked for keys). Try again in a minute."
+    "shortcut_unverified": "Couldn’t check this shortcut with iCloud just now, so it wasn’t saved (a shared link must be checked for keys). Try again in a minute.",
+    "not_investment": "That isn't an investment account.",
+    "over_allocated": "That's more than 100% of this holding.",
+    "duplicate": "It's already there.",
+    "prices_off": "Market prices are turned off.",
+    "goal_archived": "That goal is archived.",
+    "holding_sold": "That holding was sold."
   },
   "auth": {
     "signInTitle": "Sign in",
@@ -1728,6 +1735,10 @@
       "recent": {
         "title": "Latest transactions",
         "body": "The newest few this month"
+      },
+      "investments": {
+        "title": "Investments",
+        "body": "What your investments are worth and how much is set aside for goals"
       }
     }
   },
@@ -1779,5 +1790,93 @@
     "leave": "Leave it for now",
     "unlinked": "A card charge isn't linked to a card yet: {{name}}",
     "pickCard": "Open it and pick the card"
+  },
+  "invest": {
+    "title": "Investments",
+    "total": "All your investments",
+    "updated": "Updated",
+    "gain": "Gain vs. cost",
+    "since": "since",
+    "setAside": "Set aside for goals",
+    "free": "Free",
+    "short": "not enough",
+    "tapToSetAside": "Tap a holding to set part of it aside for a goal.",
+    "notSetAside": "Not set aside for a goal",
+    "noAccount": "No investment account yet",
+    "noAccountBody": "Add an account of type “Investment / trading” for your stocks account, then upload its holdings file.",
+    "emptyAccount": "No holdings yet. Upload the holdings file from your broker, or add them by hand.",
+    "updateFromFile": "Update from file",
+    "addByHand": "Add by hand",
+    "refresh": "Prices",
+    "refreshDone": "Prices updated ({{count}})",
+    "refreshPartial": "Updated {{updated}}; no price for {{failed}}",
+    "footnote": "Values come from your broker’s file, your edits, or market prices for holdings with a symbol.",
+    "noLogin": "No broker login",
+    "details": "Details",
+    "noGoals": "No goals yet. Add one, then set part of this holding aside for it.",
+    "units": "{{qty}} units",
+    "kinds": {
+      "stock": "Stock",
+      "etf": "Index fund / ETF",
+      "fund": "Mutual fund",
+      "money_market": "Money-market fund",
+      "bond": "Bond",
+      "cash": "Cash",
+      "other": "Other"
+    },
+    "source": {
+      "file": "From your file",
+      "manual": "Entered by you",
+      "market": "Market price"
+    },
+    "form": {
+      "name": "Name",
+      "kind": "Type",
+      "value": "Value now (₪)",
+      "cost": "Cost (₪, optional)",
+      "quantity": "Units",
+      "symbol": "Market symbol (optional)",
+      "symbolHint": "With a symbol (e.g. QQQ, or TEVA.TA for a Tel Aviv share) the value follows the market price × units once a day. Without one it changes when you upload a file or edit it.",
+      "deleteConfirm": "Delete this holding and what is set aside from it?",
+      "securityId": "Security number (optional)",
+      "securityIdHint": "As in your broker’s file, so the next file updates this holding."
+    },
+    "alloc": {
+      "preview": "How this holding is split",
+      "over100": "The shares add up to more than 100%.",
+      "overValue": "More is set aside than the holding is worth.",
+      "free": "Left free",
+      "none": "Off",
+      "percent": "Share",
+      "amount": "Amount",
+      "room": "Up to {{pct}}% is free in this holding.",
+      "goalTotal": "From investments now",
+      "helpHolding": "% follows the market: 30% stays 30% whatever the holding is worth. ₪ is a fixed amount, taken from what the shares leave.",
+      "helpGoal": "Pick the holdings that fund this goal. % is a share of the holding that moves with the market; ₪ is a fixed amount."
+    },
+    "import": {
+      "step1": "In your broker’s or bank’s trading site, open your portfolio (“תיק” / “יתרות”) and export it to Excel or CSV.",
+      "step2": "Choose the file here. It is read on this device; only the holdings you confirm are saved.",
+      "choose": "Choose holdings file",
+      "notFound": "No holdings table found. The file needs a name or security-number column and a value column (or units and price).",
+      "private": "Nothing is sent to your broker and no password is needed.",
+      "found_one": "1 holding",
+      "found_other": "{{count}} holdings",
+      "new": "New",
+      "computed": "Some values were calculated as units × price; check them.",
+      "asOf": "Values as of",
+      "missing_one": "Not in this file: {{names}}",
+      "missing_other": "Not in this file ({{count}}): {{names}}",
+      "removeMissing": "I sold these — remove them",
+      "other": "Other file",
+      "confirm": "Save holdings",
+      "done": "Saved: {{added}} new, {{updated}} updated, {{sold}} removed"
+    },
+    "goal": {
+      "fund": "Fund from investments",
+      "cash": "Cash",
+      "invested": "Investments",
+      "noHoldings": "No holdings yet. Add your investments first."
+    }
   }
 }
