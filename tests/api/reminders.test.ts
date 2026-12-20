@@ -28,6 +28,12 @@ function fakeFetch(status = 201) {
   }) as unknown as typeof fetch;
   return { f, calls };
 }
+/**
+ * A daily hour 12 hours from now (Israel time): the last time it fell due is well past, the next well
+ * ahead, so the tests' 15- and 30-minute ticks never reach a new day's reminder (a test at 23:34 with
+ * hour 0 did).
+ */
+const farHour = () => (Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', hourCycle: 'h23' }).format(new Date())) + 12) % 24;
 const backdate = (id: string) => DB.prepare("UPDATE reminders SET last_sent_at = '2000-01-01T00:00:00.000Z', seen_at = '2000-01-01T00:00:00.000Z' WHERE id = ?1").bind(id).run();
 
 describe('reminders CRUD', () => {
@@ -68,7 +74,7 @@ describe('reminders CRUD', () => {
 
   it('in-app: a passed slot shows as due until seen', async () => {
     const o = await ownerSetup();
-    const id = (await json<{ id: string }>('POST', '/api/reminders', { cookie: o.cookie, body: { kind: 'daily', hour: 0 } })).body.id;
+    const id = (await json<{ id: string }>('POST', '/api/reminders', { cookie: o.cookie, body: { kind: 'daily', hour: farHour() } })).body.id;
     await backdate(id);
     expect((await json<RemindersResponse>('GET', '/api/reminders', { cookie: o.cookie })).body.reminders[0]!.due).toBe(true);
     expect((await json('POST', `/api/reminders/${id}/seen`, { cookie: o.cookie })).status).toBe(200);
@@ -116,7 +122,7 @@ describe('scheduled delivery', () => {
   it('a transient failure is retried once on the next tick, and the in-app card still shows', async () => {
     const e = await pushEnv();
     const o = await ownerSetup();
-    const id = (await json<{ id: string }>('POST', '/api/reminders', { cookie: o.cookie, body: { kind: 'daily', hour: 0 } })).body.id;
+    const id = (await json<{ id: string }>('POST', '/api/reminders', { cookie: o.cookie, body: { kind: 'daily', hour: farHour() } })).body.id;
     const ep = await subscribe(o.cookie, 'flaky');
     await backdate(id);
     let n = 0;
@@ -161,7 +167,7 @@ describe('scheduled delivery', () => {
   it('removes subscriptions the push service reports gone (410)', async () => {
     const e = await pushEnv();
     const o = await ownerSetup();
-    const id = (await json<{ id: string }>('POST', '/api/reminders', { cookie: o.cookie, body: { kind: 'daily', hour: 0 } })).body.id;
+    const id = (await json<{ id: string }>('POST', '/api/reminders', { cookie: o.cookie, body: { kind: 'daily', hour: farHour() } })).body.id;
     await subscribe(o.cookie, 'gone');
     await backdate(id);
     const { f } = fakeFetch(410);
